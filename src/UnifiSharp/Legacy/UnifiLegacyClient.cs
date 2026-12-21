@@ -17,7 +17,7 @@ namespace UnifiSharp.Legacy;
 [Obsolete("Legacy undocumented UniFi controller API. Replace with the official integration API " +
           "write endpoints once Ubiquiti ships them (rolling out through 2026); see ADR-0003. " +
           "Isolated + deletion-ready by design.")]
-public sealed class UnifiLegacyClient : IDisposable
+public sealed partial class UnifiLegacyClient : IDisposable
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -130,6 +130,32 @@ public sealed class UnifiLegacyClient : IDisposable
         var rows = RawRows(await ReadEnvelopeAsync<JsonObject?>(resp, "networkconf", ct).ConfigureAwait(false), "networkconf");
         // Same echo-on-empty as UpdateAsync, but cloned so the caller's object stays theirs.
         return rows.Count > 0 ? rows[0] : body.DeepClone().AsObject();
+    }
+
+    // ── Wireless networks / SSIDs (rest/wlanconf) ─────────────────────────────
+    // The passphrase travels in x_passphrase and must not surface in an exception: every
+    // body this class quotes goes through Truncate, which redacts it.
+
+    public Task<IReadOnlyList<UnifiWlan>> ListWlansAsync(CancellationToken ct = default)
+        => ListAsync<UnifiWlan>("wlanconf", ct);
+
+    public Task<UnifiWlan> CreateWlanAsync(UnifiWlan spec, CancellationToken ct = default)
+        => CreateAsync("wlanconf", spec, ct);
+
+    /// <summary>
+    /// Partial-update an SSID: only non-null properties are sent. Leaving
+    /// <see cref="UnifiWlan.Passphrase"/> null keeps the current key.
+    /// </summary>
+    public Task<UnifiWlan> UpdateWlanAsync(string id, UnifiWlan spec, CancellationToken ct = default)
+    {
+        ThrowUnlessPlainSegment(id);
+        return UpdateAsync("wlanconf", id, spec, ct);
+    }
+
+    public Task DeleteWlanAsync(string id, CancellationToken ct = default)
+    {
+        ThrowUnlessPlainSegment(id);
+        return DeleteAsync("wlanconf", id, ct);
     }
 
     // ── Known clients / DHCP reservations (rest/user) ─────────────────────────
@@ -403,7 +429,15 @@ public sealed class UnifiLegacyClient : IDisposable
         return env;
     }
 
-    private static string Truncate(string s) => s.Length > 300 ? s[..300] : s;
+    // Redact before truncating, so a cut can't split a secret into something the pattern misses.
+    private static string Truncate(string s)
+    {
+        s = SecretField().Replace(s, "$1\"***\"");
+        return s.Length > 300 ? s[..300] : s;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex("(\"x_(?:passphrase|password)\"\\s*:\\s*)(?:\"(?:[^\"\\\\]|\\\\.)*\"?|[^,}\\s]*)")]
+    private static partial System.Text.RegularExpressions.Regex SecretField();
 
     public void Dispose()
     {
