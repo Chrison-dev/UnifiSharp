@@ -6,7 +6,7 @@ namespace UnifiSharp.Wifi;
 /// <summary>
 /// Maps <see cref="WifiBroadcastSpec"/> onto the integration API's JSON
 /// (<c>/v1/sites/{site}/wifi/broadcasts</c>). Built from the published 11.0.97 schema and
-/// <b>not yet run against a controller</b>.
+/// checked against Network 10.5.67 only.
 /// </summary>
 public static class WifiBroadcastJson
 {
@@ -88,6 +88,8 @@ public static class WifiBroadcastJson
             if (bands.Count == 0 || bands.Distinct().Count() != bands.Count || bands.Any(b => b is not (2.4 or 5 or 6)))
                 throw new ArgumentException("frequenciesGHz takes one or more of 2.4, 5 and 6, each once");
             body["broadcastingFrequenciesGHz"] = new JsonArray(bands.Select(b => (JsonNode?)JsonValue.Create(b)).ToArray());
+            // Network 10.5.67 refuses band steering, even set to false, on a single band.
+            if (bands.Count == 1) body.Remove("bandSteeringEnabled");
         }
 
         ApplySecurity(body, s);
@@ -138,6 +140,9 @@ public static class WifiBroadcastJson
             if (!keys.Contains("pmfMode")) throw new ArgumentException($"{WireName(type)} takes no pmfMode");
             config["pmfMode"] = JsonSerializer.SerializeToNode(pmf);
         }
+        // Optional in the schema, but Network 10.5.67 refuses a standard WPA broadcast without it.
+        if (type != WifiSecurity.Open && config["fastRoamingEnabled"] is null && body["type"]?.GetValue<string>() == "STANDARD")
+            config["fastRoamingEnabled"] = false;
         if (type == WifiSecurity.Wpa2Wpa3Personal && config["wpa3FastRoamingEnabled"] is null)
             config["wpa3FastRoamingEnabled"] = false;
 

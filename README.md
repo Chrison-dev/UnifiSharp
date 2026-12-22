@@ -115,8 +115,8 @@ unifisharp clients     # connected clients per site (name, type, ip, connectedAt
 `UnifiWifiClient` writes SSIDs through the official integration API
 (`/v1/sites/{siteId}/wifi/broadcasts`), with `UnifiClientOptions` (API key).
 
-> **Not yet run against a controller.** It is built from the published 11.0.97 schema and
-> unit-tested against a canned handler only (issue #41).
+> Checked against Network 10.5.67 with no AP, not 10.6.x. An update can reset settings the
+> official schema does not model: see [the findings](docs/verification/m2-official-ssid.md).
 
 It creates standard broadcasts with open, WPA2, WPA3 or WPA2/WPA3 personal security. An
 update reads the broadcast and sends all of it back with only your non-null fields changed.

@@ -56,7 +56,8 @@ public class UnifiWifiClientTests
         Assert.Equal("SPECIFIC", (string?)json["network"]!["type"]);
         Assert.Equal(Net.ToString(), (string?)json["network"]!["networkId"]);
         var security = json["securityConfiguration"]!.AsObject();
-        Assert.Equal(["passphrase", "type"], security.Select(p => p.Key).Order());
+        Assert.Equal(["fastRoamingEnabled", "passphrase", "type"], security.Select(p => p.Key).Order());
+        Assert.False((bool)security["fastRoamingEnabled"]!);   // the controller insists; the schema does not
         Assert.Equal(Psk, (string?)security["passphrase"]);   // the wire carries it; nothing else may
         Assert.Equal(Id, created.Id);
     }
@@ -136,6 +137,27 @@ public class UnifiWifiClientTests
         Assert.Equal("""{"type":"OPEN"}""", open["securityConfiguration"]!.ToJsonString());
         Assert.Equal(["fastRoamingEnabled", "passphrase", "saeConfiguration", "type"],
             wpa3["securityConfiguration"]!.AsObject().Select(p => p.Key).Order());
+    }
+
+    [Fact]
+    public void Turning_an_open_broadcast_into_a_wpa_one_adds_the_fast_roaming_setting()
+    {
+        var open = WifiBroadcastJson.ToCreateJson(Spec with { Security = WifiSecurity.Open, Passphrase = null });
+        Assert.Null(open["securityConfiguration"]!["fastRoamingEnabled"]);
+
+        var wpa = WifiBroadcastJson.ToUpdateJson(open, new() { Security = WifiSecurity.Wpa2Personal, Passphrase = Psk });
+
+        Assert.False((bool)wpa["securityConfiguration"]!["fastRoamingEnabled"]!);
+    }
+
+    [Fact]
+    public void Narrowing_to_one_band_drops_band_steering()
+    {
+        var current = JsonNode.Parse(Current())!.AsObject();
+        current["bandSteeringEnabled"] = false;
+
+        Assert.False(WifiBroadcastJson.ToUpdateJson(current, new() { FrequenciesGHz = [5] }).ContainsKey("bandSteeringEnabled"));
+        Assert.True(WifiBroadcastJson.ToUpdateJson(current, new() { FrequenciesGHz = [2.4, 5] }).ContainsKey("bandSteeringEnabled"));
     }
 
     [Theory]

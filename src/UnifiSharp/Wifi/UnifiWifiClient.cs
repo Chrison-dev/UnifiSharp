@@ -59,7 +59,7 @@ public sealed record WifiBroadcast
 /// <summary>
 /// WiFi broadcasts (SSIDs) through the OFFICIAL integration API
 /// (<c>{BaseUrl}/v1/sites/{site}/wifi/broadcasts</c>, X-API-KEY). Built from the published
-/// 11.0.97 schema and <b>not yet run against a controller</b>.
+/// 11.0.97 schema and checked against Network 10.5.67 only.
 /// </summary>
 public sealed partial class UnifiWifiClient : IDisposable
 {
