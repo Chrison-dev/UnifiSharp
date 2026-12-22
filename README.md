@@ -110,6 +110,29 @@ unifisharp devices     # adopted devices per site (name, model, ip, mac, firmwar
 unifisharp clients     # connected clients per site (name, type, ip, connectedAt)
 ```
 
+## WiFi broadcasts (SSIDs)
+
+`UnifiWifiClient` writes SSIDs through the official integration API
+(`/v1/sites/{siteId}/wifi/broadcasts`), with `UnifiClientOptions` (API key).
+
+> **Not yet run against a controller.** It is built from the published 11.0.97 schema and
+> unit-tested against a canned handler only (issue #41).
+
+It creates standard broadcasts with open, WPA2, WPA3 or WPA2/WPA3 personal security. An
+update reads the broadcast and sends all of it back with only your non-null fields changed.
+Features the schema requires a value for but this library does not manage (U-APSD,
+multicast-to-unicast, device-name advertising, ARP proxy, BSS transition) are created off.
+WPA3 needs SAE settings, for which the schema states no default, so you supply them.
+
+```bash
+export WIFI_PSK=…   # the passphrase is never passed in --json
+unifisharp wifi create --passphrase-env WIFI_PSK \
+  --json '{"name":"iot","security":"WPA2_PERSONAL","frequenciesGHz":[2.4,5]}'
+unifisharp wifi list
+unifisharp wifi update <id> --json '{"hideName":true}'
+unifisharp wifi delete <id>
+```
+
 ## Legacy adapter auth
 
 `UnifiLegacyOptions` takes either credential, and `TryFromEnvironment()` prefers the key:
