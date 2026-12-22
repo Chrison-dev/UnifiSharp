@@ -46,9 +46,10 @@ Limits of this result:
   network returns it as `ipv4Configuration.dhcpConfiguration.dnsServerIpAddressesOverride`
   (observed). Whether keys the schema does not model survive there is unknown.
 
-**What would settle it:** on the 10.6.x gateway, a scratch corporate network with DHCP DNS and
-several legacy-only keys, an official no-op PUT, and a `rest/networkconf` diff. That is a write
-to the live gateway, which ADR-0003 rules out without Christian's explicit approval.
+**What would settle it:** on a 10.6.x controller with a gateway, a scratch corporate network with
+DHCP DNS and several legacy-only keys, an official no-op PUT, and a `rest/networkconf` diff. A
+10.6.x gateway container is expected soon; run it there. **No test against the live gateway**
+(decided 2026-12-23). Network updates stay on the legacy adapter until then.
 
 ## `management: UNMANAGED` and #35
 
