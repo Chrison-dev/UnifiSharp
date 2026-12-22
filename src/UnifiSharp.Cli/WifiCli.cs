@@ -36,6 +36,15 @@ internal static class WifiCli
             return 2;
         }
 
+        // Anything unrecognised is refused: a misspelt --passphrase-env would otherwise be ignored and
+        // the command would report success. It is not echoed, as it may be the passphrase itself.
+        if (!OnlyKnownOptions(args, verb))
+        {
+            Console.Error.WriteLine($"{verb}: unknown, repeated or incomplete argument.");
+            Console.Error.WriteLine(Usage);
+            return 2;
+        }
+
         WifiBroadcastSpec? spec = null;
         if (verb is "create" or "update")
         {
@@ -73,6 +82,19 @@ internal static class WifiCli
                 break;
         }
         return 0;
+    }
+
+    // Each option is "--name value", at most once, after the verb (and the id, where there is one).
+    private static bool OnlyKnownOptions(string[] args, string verb)
+    {
+        var seen = new HashSet<string>();
+        for (var i = verb is "update" or "delete" ? 2 : 1; i < args.Length; i += 2)
+        {
+            if (verb is not ("create" or "update") || args[i] is not ("--json" or "--passphrase-env")
+                || !seen.Add(args[i]) || i + 1 == args.Length)
+                return false;
+        }
+        return true;
     }
 
     // A key inside --json would sit in shell history and argv, so it is refused. Unknown keys are
