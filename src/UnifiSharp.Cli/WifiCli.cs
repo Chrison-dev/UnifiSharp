@@ -14,7 +14,7 @@ internal static class WifiCli
                        frequenciesGHz, networkId, nativeNetwork, hideName, clientIsolation, pmfMode,
                        sae {anticloggingThresholdSeconds, syncTimeSeconds}
           The passphrase is read from the environment variable named by --passphrase-env, never from --json.
-          Checked against Network 10.5.67 only.
+          Checked against Network 10.5.67 and 10.6.109.
         """;
 
     private static readonly JsonSerializerOptions Output = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
