@@ -3,7 +3,7 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <!-- Version tracks the UniFi Network API release the spec came from (not SemVer). -->
-    <VersionPrefix>10.4.57</VersionPrefix>
+    <VersionPrefix>11.0.97</VersionPrefix>
     <!-- Public nuget.org ID uses the reserved Chrison.* prefix. AssemblyName/
          RootNamespace stay 'UnifiSharp.Api' (project name) — consumer code and the
          generated `namespace UnifiSharp.Api` are unchanged. -->
@@ -22,7 +22,7 @@
 
   <PropertyGroup>
     <RepoRoot>$(MSBuildProjectDirectory)/../..</RepoRoot>
-    <OpenApiFile>$(MSBuildProjectDirectory)/schema/openapi.10.4.57.json</OpenApiFile>
+    <OpenApiFile>$(MSBuildProjectDirectory)/schema/openapi.11.0.97.json</OpenApiFile>
     <GeneratedDir>$(MSBuildProjectDirectory)/Generated</GeneratedDir>
     <GenStamp>$(MSBuildProjectDirectory)/obj/unifi-gen.stamp</GenStamp>
   </PropertyGroup>

@@ -41,8 +41,8 @@ on build** (only when the spec changes) and **not committed**.
 
 | Project | What | Version |
 | --- | --- | --- |
-| `src/UnifiSharp.Api/` | Kiota-generated client. `Generated/` produced on build (gitignored). | **Tracks the UniFi Network API release** (e.g. `10.4.57`). |
-| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer** (`0.1.0`). |
+| `src/UnifiSharp.Api/` | Kiota-generated client. `Generated/` produced on build (gitignored). | **Tracks the UniFi Network API release** (e.g. `11.0.97`). |
+| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer** (`0.4.0`). |
 | `tests/UnifiSharp.Tests/` | Unit tests. | — |
 
 ## Build
@@ -257,11 +257,11 @@ await fw.CreateAsync(spec, names);
   ⚠ **The controller accepts this but the gateway may not enforce it.** On a UCG running UniFi OS 5.1.33 / Network 10.6.106, an External → LAN allow matched by IID was stored correctly (`matching_target: IID`) and then matched **nothing**: the hit counter froze and inbound traffic was dropped. Check the policy's hit counter after switching a rule to an IID match, and fall back to the full address if it stays flat.
 - **Updates are PUT (full replacement).** Only ever write `USER_DEFINED` policies (`LiveFirewallPolicy.IsUserDefined`).
 - **Ordering is not managed.** New user policies land at index 10000, ahead of the predefined allow/block defaults.
-- Generated against the 10.4.57 spec and checked live against Network 10.6.106.
+- Generated against the 11.0.97 spec. The live check (Network 10.6.106) was made with the 10.4.57 spec.
 
 ## Status
 
-Read client + `discover` + `unifisharp` CLI building from the 10.4.57 spec.
+Read client + `discover` + `unifisharp` CLI building from the 11.0.97 spec.
 Live read tests skip without `UNIFI_*` — run them against the
 [`.containers/unifi`](https://github.com/Chrison-dev/Homelab/tree/main/.containers/unifi)
 test controller (never the live network). Legacy write tests start their own container. **Next:** the legacy write adapter
