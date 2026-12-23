@@ -24,6 +24,10 @@ if (command is "help" or "-h" or "--help")
           firewall   List firewall zones, policies, and ACL rules per site as JSON
           wlans      List WLANs/SSIDs per site (ssid, enabled, security) as JSON
 
+          wifi <list|create|update|delete> [id] [--json '<body>'] [--passphrase-env VAR]
+                     SSIDs through the official integration API ('wifi --help' for keys).
+                     UNIFI_BASE_URL here ends at …/integration (no /v1).
+
           legacy <list|create|delete> <resource> [id] [--json '<body>']
                      Legacy controller write API (port-forwards, firewall, VLANs).
                      resource: portforward | firewallgroup | networkconf
@@ -44,6 +48,11 @@ if (command is "help" or "-h" or "--help")
 if (command == "legacy")
 {
     return await LegacyCli.RunAsync(args[1..]);
+}
+
+if (command == "wifi")
+{
+    return await WifiCli.RunAsync(args[1..]);
 }
 
 var options = UnifiClientOptions.TryFromEnvironment();
