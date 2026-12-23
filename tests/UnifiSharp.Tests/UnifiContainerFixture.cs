@@ -327,12 +327,13 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
 
         public static async Task RunAsync(Uri root, StartupProgress progress, CancellationToken ct)
         {
+            var cookies = new CookieContainer();
             using var http = new HttpClient(new HttpClientHandler
             {
                 // Throwaway container, self-signed cert.
                 ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator,
                 // The readiness probe logs in once and keeps that session's cookie.
-                CookieContainer = new CookieContainer(),
+                CookieContainer = cookies,
                 UseCookies = true,
             })
             { Timeout = TimeSpan.FromSeconds(15) };
@@ -390,6 +391,13 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             {
                 if (!loggedIn)
                 {
+                    // UniFi OS 6 answers 403 to a login that carries a live session cookie without
+                    // its CSRF token, and setup appears to leave one behind. Log in without any.
+                    foreach (Cookie cookie in cookies.GetAllCookies())
+                    {
+                        cookie.Expired = true;
+                    }
+
                     using var login = await http.PostAsJsonAsync(new Uri(root, "/api/auth/login"),
                         new { username = Username, password = Password }, ct);
                     if (login.StatusCode == HttpStatusCode.TooManyRequests)
