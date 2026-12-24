@@ -142,6 +142,7 @@ public class FirewallPolicyJsonTests
     {
         var a = new FirewallEndpoint { Zone = "External", Regions = ["NZ", "AU"] };
         Assert.Equal(a, a with { Regions = ["au", "nz"] });
+        Assert.Equal(a, a with { Regions = [" nz", "AU ", "NZ"] });
         Assert.NotEqual(a, a with { Regions = ["NZ", "US"] });
         Assert.NotEqual(a, a with { Regions = [] });
     }

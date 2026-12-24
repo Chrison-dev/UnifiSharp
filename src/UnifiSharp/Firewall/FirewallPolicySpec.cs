@@ -29,7 +29,14 @@ public sealed record FirewallEndpoint
     /// Countries as ISO 3166-1 alpha-2 codes, e.g. "NZ", "AU". The API's region filter has no
     /// inverted form, so these cannot be combined with <see cref="MatchOpposite"/>.
     /// </summary>
-    public IReadOnlyList<string> Regions { get; init; } = [];
+    public IReadOnlyList<string> Regions
+    {
+        get => _regions;
+        // Normalised so padding or repeats can't make a spec differ from what the controller returns.
+        init => _regions = value.Select(r => r.Trim().ToUpperInvariant()).Distinct().ToList();
+    }
+
+    private readonly IReadOnlyList<string> _regions = [];
 
     /// <summary>Ports or ranges, e.g. "443", "63429", "1000-2000". Empty = all ports.</summary>
     public IReadOnlyList<string> Ports { get; init; } = [];

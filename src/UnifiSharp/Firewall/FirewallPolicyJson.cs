@@ -112,7 +112,7 @@ public static class FirewallPolicyJson
                 ["type"] = "REGION",
                 ["regionFilter"] = new JsonObject
                 {
-                    ["regions"] = new JsonArray(e.Regions.Select(r => (JsonNode)r.Trim().ToUpperInvariant()).ToArray<JsonNode?>()),
+                    ["regions"] = new JsonArray(e.Regions.Select(r => (JsonNode)r).ToArray<JsonNode?>()),
                 },
             };
 
