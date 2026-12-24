@@ -124,6 +124,27 @@ Features the schema requires a value for but this library does not manage (U-APS
 multicast-to-unicast, device-name advertising, ARP proxy, BSS transition) are created off.
 WPA3 needs SAE settings, for which the schema states no default, so you supply them.
 
+### Which APs broadcast it
+
+`BroadcastingDeviceFilter` scopes a broadcast to particular access points, by device id or by
+device tag:
+
+```csharp
+spec with { BroadcastingDeviceFilter = WifiBroadcastDeviceFilter.Devices(garageApId) }
+spec with { BroadcastingDeviceFilter = WifiBroadcastDeviceFilter.DeviceTags(tagId) }
+```
+
+⚠ **Leave it unset and the SSID is broadcast by every AP-capable device** — the API's own
+default. That is a cap and not just a preference: an AP has a limited number of broadcast
+slots, so one unscoped SSID consumes a slot on *every* AP in the site, and the weakest AP
+decides how many SSIDs the whole site can have. A create that exceeds it is refused with
+`400 api.wifi-broadcast.validation.too-many-wifi-broadcasts`, naming the AP that is full.
+
+On update, null means "leave the current scope alone", like every other property. To remove a
+scope and go back to every AP, pass `WifiBroadcastDeviceFilter.AllAccessPoints`, which sends an
+explicit JSON null — dropping the key instead would leave the controller's current scope in
+place, since the update is a full replacement.
+
 ```bash
 export WIFI_PSK=…   # the passphrase is never passed in --json
 unifisharp wifi create --passphrase-env WIFI_PSK \

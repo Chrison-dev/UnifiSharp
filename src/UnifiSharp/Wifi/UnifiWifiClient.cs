@@ -29,12 +29,20 @@ public sealed record WifiBroadcast
     public string Origin { get; init; } = "";
     [JsonIgnore] public string? Passphrase { get; init; }
 
+    /// <summary>
+    /// Which access points broadcast this SSID, or null when every AP-capable device does.
+    /// Returned by get, list, create and update, so a scope can be compared and reconciled
+    /// rather than only written.
+    /// </summary>
+    public WifiBroadcastDeviceFilter? BroadcastingDeviceFilter { get; init; }
+
     private bool PrintMembers(StringBuilder sb)
     {
         sb.Append($"Id = {Id}, Name = {Name}, Type = {Type}, Enabled = {Enabled}, Security = {Security}, ")
           .Append($"NetworkType = {NetworkType}, NetworkId = {NetworkId}, ")
           .Append($"FrequenciesGHz = [{string.Join(", ", FrequenciesGHz)}], HideName = {HideName}, ")
           .Append($"ClientIsolation = {ClientIsolation}, Origin = {Origin}, ")
+          .Append($"BroadcastingDeviceFilter = {BroadcastingDeviceFilter?.ToString() ?? "all access points"}, ")
           .Append($"Passphrase = {(Passphrase is null ? "(unset)" : "***")}");
         return true;
     }
@@ -53,7 +61,37 @@ public sealed record WifiBroadcast
         ClientIsolation = o["clientIsolationEnabled"]?.GetValue<bool>(),
         Origin = o["metadata"]?["origin"]?.GetValue<string>() ?? "",
         Passphrase = o["securityConfiguration"]?["passphrase"]?.GetValue<string>(),
+        BroadcastingDeviceFilter = ReadDeviceFilter(o["broadcastingDeviceFilter"] as JsonObject),
     };
+
+    /// <summary>
+    /// The filter as the controller returned it, or null for "every AP". An unknown
+    /// discriminator is null rather than an exception: a future arm must not make an otherwise
+    /// readable broadcast unreadable.
+    /// </summary>
+    private static WifiBroadcastDeviceFilter? ReadDeviceFilter(JsonObject? o)
+    {
+        if (o?["type"]?.GetValue<string>() is not { } type) return null;
+
+        var (kind, property) = type switch
+        {
+            "DEVICES" => (WifiDeviceFilterKind.Devices, "deviceIds"),
+            "DEVICE_TAGS" => (WifiDeviceFilterKind.DeviceTags, "deviceTagIds"),
+            _ => default,
+        };
+        if (property is null) return null;
+
+        var ids = (o[property] as JsonArray ?? [])
+            .Select(n => n?.GetValue<string>())
+            .Where(v => Guid.TryParse(v, out _))
+            .Select(v => Guid.Parse(v!))
+            .ToArray();
+
+        return ids.Length == 0 ? null
+            : kind == WifiDeviceFilterKind.Devices
+                ? WifiBroadcastDeviceFilter.Devices(ids)
+                : WifiBroadcastDeviceFilter.DeviceTags(ids);
+    }
 }
 
 /// <summary>

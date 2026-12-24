@@ -25,10 +25,11 @@ public class UnifiWifiClientTests
     };
 
     // A details response with settings this library does not model.
-    private static string Current(string security = "WPA2_PERSONAL", string type = "STANDARD") => $$$"""
+    private static string Current(string security = "WPA2_PERSONAL", string type = "STANDARD", string? filter = null) => $$$"""
         {"id":"{{{Id}}}","metadata":{"origin":"USER_DEFINED"},"type":"{{{type}}}","name":"old","enabled":true,
          "hideName":false,"clientIsolationEnabled":true,"network":{"type":"NATIVE"},
          "broadcastingFrequenciesGHz":[5],"mloEnabled":true,"clientFilteringPolicy":{"action":"BLOCK","macAddressFilter":["aa:bb:cc:dd:ee:ff"]},
+         {{{(filter is null ? "" : $"\"broadcastingDeviceFilter\":{filter},")}}}
          "securityConfiguration":{"type":"{{{security}}}","passphrase":"{{{Psk}}}","fastRoamingEnabled":true,"pmfMode":"OPTIONAL"}}
         """;
 
@@ -332,5 +333,142 @@ public class UnifiWifiClientTests
             echo["id"] = Id.ToString();
             return Reply(echo.ToJsonString());
         }
+    }
+
+    // ---- broadcastingDeviceFilter -------------------------------------------
+    //
+    // Why this exists: a broadcast with no filter is sent by EVERY AP-capable device, and an AP
+    // has a limited number of broadcast slots. One unscoped SSID therefore consumes a slot on
+    // every AP in the site, and the weakest AP decides how many SSIDs the whole site can have.
+    // A real create was refused with 400 too-many-wifi-broadcasts for exactly that reason.
+
+    private static readonly Guid Ap = Guid.Parse("c761cc2c-112f-305b-997e-460f0fd2fdcb");
+    private static readonly Guid Ap2 = Guid.Parse("44444444-4444-4444-4444-444444444444");
+
+    [Fact]
+    public async Task Create_scoped_to_devices_sends_the_DEVICES_arm()
+    {
+        var h = new Handler();
+        using var c = h.Client();
+
+        await c.CreateAsync(Spec with { BroadcastingDeviceFilter = WifiBroadcastDeviceFilter.Devices(Ap, Ap2) });
+
+        var filter = JsonNode.Parse(h.Requests[^1].Body!)!["broadcastingDeviceFilter"]!.AsObject();
+        Assert.Equal("DEVICES", (string?)filter["type"]);
+        Assert.Equal([Ap.ToString(), Ap2.ToString()], filter["deviceIds"]!.AsArray().Select(n => (string?)n));
+        Assert.Null(filter["deviceTagIds"]);
+    }
+
+    [Fact]
+    public async Task Create_scoped_to_tags_sends_the_DEVICE_TAGS_arm()
+    {
+        var h = new Handler();
+        using var c = h.Client();
+
+        await c.CreateAsync(Spec with { BroadcastingDeviceFilter = WifiBroadcastDeviceFilter.DeviceTags(Ap) });
+
+        var filter = JsonNode.Parse(h.Requests[^1].Body!)!["broadcastingDeviceFilter"]!.AsObject();
+        Assert.Equal("DEVICE_TAGS", (string?)filter["type"]);
+        Assert.Equal([Ap.ToString()], filter["deviceTagIds"]!.AsArray().Select(n => (string?)n));
+        Assert.Null(filter["deviceIds"]);
+    }
+
+    [Fact]
+    public async Task An_unset_filter_adds_no_key_at_all()
+    {
+        // The create body's key set is asserted exactly elsewhere; this guards the same promise
+        // from the other side, so an optional field cannot creep into every create.
+        var h = new Handler();
+        using var c = h.Client();
+
+        await c.CreateAsync(Spec);
+
+        Assert.False(JsonNode.Parse(h.Requests[^1].Body!)!.AsObject().ContainsKey("broadcastingDeviceFilter"));
+    }
+
+    [Fact]
+    public async Task Clearing_a_scope_sends_an_explicit_null_not_a_missing_key()
+    {
+        // The update is a full replacement, so a REMOVED key leaves the controller's current
+        // scope in place -- the opposite of asking for every AP. Null is the API's "no filter".
+        var h = new Handler(Current(filter: $$"""{"type":"DEVICES","deviceIds":["{{Ap}}"]}"""));
+        using var c = h.Client();
+
+        await c.UpdateAsync(Id, new WifiBroadcastSpec { BroadcastingDeviceFilter = WifiBroadcastDeviceFilter.AllAccessPoints });
+
+        var body = JsonNode.Parse(h.Requests[^1].Body!)!.AsObject();
+        Assert.True(body.ContainsKey("broadcastingDeviceFilter"));
+        Assert.Null(body["broadcastingDeviceFilter"]);
+    }
+
+    [Fact]
+    public async Task An_update_that_says_nothing_about_scope_leaves_the_current_one()
+    {
+        var h = new Handler(Current(filter: """{"type":"DEVICES","deviceIds":["%ID%"]}""".Replace("%ID%", Ap.ToString())));
+        using var c = h.Client();
+
+        await c.UpdateAsync(Id, new WifiBroadcastSpec { Enabled = false });
+
+        var filter = JsonNode.Parse(h.Requests[^1].Body!)!["broadcastingDeviceFilter"]!.AsObject();
+        Assert.Equal([Ap.ToString()], filter["deviceIds"]!.AsArray().Select(n => (string?)n));
+    }
+
+    [Fact]
+    public async Task A_scope_is_read_back_so_it_can_be_compared()
+    {
+        var h = new Handler(Current(filter: """{"type":"DEVICES","deviceIds":["%ID%"]}""".Replace("%ID%", Ap.ToString())));
+        using var c = h.Client();
+
+        var got = await c.GetAsync(Id);
+
+        Assert.Equal(WifiDeviceFilterKind.Devices, got.BroadcastingDeviceFilter!.Kind);
+        Assert.Equal([Ap], got.BroadcastingDeviceFilter.Ids);
+    }
+
+    [Fact]
+    public async Task No_filter_on_the_wire_reads_back_as_null_meaning_every_ap()
+    {
+        var h = new Handler(Current());
+        using var c = h.Client();
+
+        Assert.Null((await c.GetAsync(Id)).BroadcastingDeviceFilter);
+    }
+
+    [Fact]
+    public async Task An_unknown_filter_arm_reads_as_null_rather_than_making_the_broadcast_unreadable()
+    {
+        // A future arm must not turn an otherwise readable broadcast into an exception.
+        var h = new Handler(Current(filter: """{"type":"SOMETHING_NEW","somethingIds":["x"]}"""));
+        using var c = h.Client();
+
+        var got = await c.GetAsync(Id);
+
+        Assert.Null(got.BroadcastingDeviceFilter);
+        Assert.Equal("old", got.Name);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public void A_filter_that_could_not_mean_what_it_says_is_refused(int kind)
+    {
+        // Empty would silently CLEAR a scope when the caller meant to set one; a duplicate
+        // breaks the schema's uniqueItems. Both are caught before any request.
+        Assert.Throws<ArgumentException>(() => kind == 0
+            ? WifiBroadcastDeviceFilter.Devices()
+            : WifiBroadcastDeviceFilter.Devices(Ap, Ap));
+    }
+
+    [Fact]
+    public void An_empty_guid_is_refused()
+    {
+        Assert.Throws<ArgumentException>(() => WifiBroadcastDeviceFilter.DeviceTags(Guid.Empty));
+    }
+
+    [Fact]
+    public void A_scope_never_prints_as_a_bare_list_of_unexplained_guids()
+    {
+        Assert.Equal("all access points", WifiBroadcastDeviceFilter.AllAccessPoints.ToString());
+        Assert.StartsWith("DEVICES [", WifiBroadcastDeviceFilter.Devices(Ap).ToString());
     }
 }
