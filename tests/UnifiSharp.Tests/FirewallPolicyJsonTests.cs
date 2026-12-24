@@ -115,6 +115,48 @@ public class FirewallPolicyJsonTests
     }
 
     [Fact]
+    public void Regions_round_trip_on_source_and_destination()
+    {
+        var spec = new FirewallPolicySpec
+        {
+            Name = "t", Action = FirewallAction.Block,
+            Source = new() { Zone = "External", Regions = ["ru", "KP"] },
+            Destination = new() { Zone = "Homelab", Regions = ["NZ"], Ports = ["443"], MatchOppositePorts = true },
+        };
+        var o = FirewallPolicyJson.ToJson(spec, Names);
+
+        var src = o["source"]!["trafficFilter"]!;
+        Assert.Equal("REGION", src["type"]!.GetValue<string>());
+        Assert.Equal(["RU", "KP"], src["regionFilter"]!["regions"]!.AsArray().Select(r => r!.GetValue<string>()));
+        Assert.Null(src["regionFilter"]!["matchOpposite"]);
+        Assert.Equal("REGION", o["destination"]!["trafficFilter"]!["type"]!.GetValue<string>());
+
+        var (again, why) = FirewallPolicyJson.FromJson(o, Names);
+        Assert.Null(why);
+        Assert.Equal(spec, again);
+        Assert.Equal(spec.GetHashCode(), again!.GetHashCode());
+    }
+
+    [Fact]
+    public void Equality_accounts_for_regions()
+    {
+        var a = new FirewallEndpoint { Zone = "External", Regions = ["NZ", "AU"] };
+        Assert.Equal(a, a with { Regions = ["au", "nz"] });
+        Assert.Equal(a, a with { Regions = [" nz", "AU ", "NZ"] });
+        Assert.NotEqual(a, a with { Regions = ["NZ", "US"] });
+        Assert.NotEqual(a, a with { Regions = [] });
+    }
+
+    [Fact]
+    public void Refuses_an_inverted_or_doubly_narrowed_region_match()
+    {
+        FirewallPolicySpec Spec(FirewallEndpoint destination) => new() { Name = "t", Source = new() { Zone = "Internal" }, Destination = destination };
+
+        Assert.Throws<ArgumentException>(() => FirewallPolicyJson.ToJson(Spec(new() { Zone = "External", Regions = ["NZ"], MatchOpposite = true }), Names));
+        Assert.Throws<ArgumentException>(() => FirewallPolicyJson.ToJson(Spec(new() { Zone = "External", Regions = ["NZ"], Addresses = ["1.1.1.1"] }), Names));
+    }
+
+    [Fact]
     public void Refuses_more_than_one_narrowing_per_endpoint()
     {
         var spec = new FirewallPolicySpec
@@ -134,6 +176,7 @@ public class FirewallPolicyJsonTests
 
     [Theory]
     [InlineData("""{"type":"DOMAIN","domainFilter":{"domains":["x.com"]}}""", "DOMAIN")]
+    [InlineData("""{"type":"REGION","regionFilter":{"regions":[]}}""", "no regions")]
     [InlineData("""{"type":"IP_ADDRESS","ipAddressFilter":{"type":"TRAFFIC_MATCHING_LIST","trafficMatchingListId":"x"}}""", "matching list")]
     public void Unsupported_filters_are_reported_not_misread(string filter, string expect)
     {

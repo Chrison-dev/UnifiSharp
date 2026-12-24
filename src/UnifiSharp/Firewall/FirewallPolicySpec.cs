@@ -6,7 +6,7 @@ public enum FirewallIpVersion { IPv4, IPv6, Both }
 
 /// <summary>
 /// One end of a zone-based firewall policy: the zone, plus at most one way of narrowing it
-/// (addresses, networks, or an IPv6 interface identifier) and optionally ports.
+/// (addresses, networks, an IPv6 interface identifier, or regions) and optionally ports.
 /// </summary>
 public sealed record FirewallEndpoint
 {
@@ -25,10 +25,23 @@ public sealed record FirewallEndpoint
     /// </summary>
     public string? Ipv6InterfaceId { get; init; }
 
+    /// <summary>
+    /// Countries as ISO 3166-1 alpha-2 codes, e.g. "NZ", "AU". The API's region filter has no
+    /// inverted form, so these cannot be combined with <see cref="MatchOpposite"/>.
+    /// </summary>
+    public IReadOnlyList<string> Regions
+    {
+        get => _regions;
+        // Normalised so padding or repeats can't make a spec differ from what the controller returns.
+        init => _regions = value.Select(r => r.Trim().ToUpperInvariant()).Distinct().ToList();
+    }
+
+    private readonly IReadOnlyList<string> _regions = [];
+
     /// <summary>Ports or ranges, e.g. "443", "63429", "1000-2000". Empty = all ports.</summary>
     public IReadOnlyList<string> Ports { get; init; } = [];
 
-    /// <summary>Invert the address/network/IID match ("everything except").</summary>
+    /// <summary>Invert the address/network/IID match ("everything except"). Not valid with <see cref="Regions"/>.</summary>
     public bool MatchOpposite { get; init; }
 
     /// <summary>Invert the port match.</summary>
@@ -37,9 +50,10 @@ public sealed record FirewallEndpoint
     public bool Equals(FirewallEndpoint? other) =>
         other is not null && Zone == other.Zone && Ipv6InterfaceId == other.Ipv6InterfaceId
         && MatchOpposite == other.MatchOpposite && MatchOppositePorts == other.MatchOppositePorts
-        && SetEq(Addresses, other.Addresses) && SetEq(Networks, other.Networks) && SetEq(Ports, other.Ports);
+        && SetEq(Addresses, other.Addresses) && SetEq(Networks, other.Networks) && SetEq(Regions, other.Regions)
+        && SetEq(Ports, other.Ports);
 
-    public override int GetHashCode() => HashCode.Combine(Zone, Ipv6InterfaceId, Addresses.Count, Ports.Count);
+    public override int GetHashCode() => HashCode.Combine(Zone, Ipv6InterfaceId, Addresses.Count, Regions.Count, Ports.Count);
 
     internal static bool SetEq(IReadOnlyList<string> a, IReadOnlyList<string> b) =>
         a.Count == b.Count && a.Order(StringComparer.OrdinalIgnoreCase).SequenceEqual(b.Order(StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase);
