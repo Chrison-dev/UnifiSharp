@@ -70,9 +70,13 @@ public static class FirewallPolicyJson
     private static JsonObject Endpoint(FirewallEndpoint e, FirewallNames names)
     {
         var o = new JsonObject { ["zoneId"] = names.ZoneId(e.Zone).ToString() };
-        var narrowings = (e.Addresses.Count > 0 ? 1 : 0) + (e.Networks.Count > 0 ? 1 : 0) + (e.Ipv6InterfaceId is null ? 0 : 1);
+        var narrowings = (e.Addresses.Count > 0 ? 1 : 0) + (e.Networks.Count > 0 ? 1 : 0) + (e.Ipv6InterfaceId is null ? 0 : 1)
+            + (e.Regions.Count > 0 ? 1 : 0);
         if (narrowings > 1)
-            throw new ArgumentException($"zone '{e.Zone}': pick ONE of addresses, networks or ipv6InterfaceId");
+            throw new ArgumentException($"zone '{e.Zone}': pick ONE of addresses, networks, ipv6InterfaceId or regions");
+        // Dropping the flag silently would write the opposite of what was asked, and never read back equal.
+        if (e.Regions.Count > 0 && e.MatchOpposite)
+            throw new ArgumentException($"zone '{e.Zone}': the region filter cannot be inverted (matchOpposite)");
 
         JsonObject? f = null;
         if (e.Addresses.Count > 0)
@@ -101,6 +105,15 @@ public static class FirewallPolicyJson
             {
                 ["type"] = "IPV6_IID",
                 ["ipv6IidFilter"] = new JsonObject { ["ipv6Iid"] = $"{iid}/{IidMask}", ["matchOpposite"] = e.MatchOpposite },
+            };
+        else if (e.Regions.Count > 0)
+            f = new JsonObject
+            {
+                ["type"] = "REGION",
+                ["regionFilter"] = new JsonObject
+                {
+                    ["regions"] = new JsonArray(e.Regions.Select(r => (JsonNode)r.Trim().ToUpperInvariant()).ToArray<JsonNode?>()),
+                },
             };
 
         if (e.Ports.Count > 0)
@@ -138,7 +151,7 @@ public static class FirewallPolicyJson
 
     /// <summary>
     /// Read a live policy back into a spec. Returns <c>Spec = null</c> with a reason when the
-    /// policy uses something outside the supported subset (domain/app/region filters, schedules,
+    /// policy uses something outside the supported subset (domain/app/MAC/VPN filters, schedules,
     /// connection-state or IPsec filters, protocol numbers…), so a caller never mistakes
     /// "can't compare" for "matches".
     /// </summary>
@@ -236,6 +249,10 @@ public static class FirewallPolicyJson
                     MatchOpposite = f["ipv6IidFilter"]?["matchOpposite"]?.GetValue<bool>() ?? false,
                     Ports = ports, MatchOppositePorts = oppPorts,
                 }, null);
+            case "REGION":
+                if (f["regionFilter"]?["regions"] is not JsonArray { Count: > 0 } regions)
+                    return (null, "uses a region filter with no regions");
+                return (e with { Regions = regions.Select(r => r!.GetValue<string>()).ToList(), Ports = ports, MatchOppositePorts = oppPorts }, null);
             default:
                 return (null, $"uses a {f["type"]} filter");
         }
