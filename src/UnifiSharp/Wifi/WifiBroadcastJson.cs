@@ -92,7 +92,36 @@ public static class WifiBroadcastJson
             if (bands.Count == 1) body.Remove("bandSteeringEnabled");
         }
 
+        ApplyDeviceFilter(body, s);
         ApplySecurity(body, s);
+    }
+
+    /// <summary>
+    /// <c>broadcastingDeviceFilter</c>: a union on <c>type</c>, or JSON null for "every AP".
+    /// Null on the spec leaves whatever is there, which on an update is the current scope and on
+    /// a create is the API's own default of every AP-capable device.
+    /// </summary>
+    private static void ApplyDeviceFilter(JsonObject body, WifiBroadcastSpec s)
+    {
+        if (s.BroadcastingDeviceFilter is not { } filter) return;
+
+        if (body["type"]?.GetValue<string>() == "IOT_OPTIMIZED")
+            throw new ArgumentException("broadcastingDeviceFilter is not available for IOT_OPTIMIZED broadcasts");
+
+        if (filter.IsAllAccessPoints)
+        {
+            // Explicit null, not a removed key: the PUT is a full replacement, so dropping the
+            // key would leave the controller's current scope in place -- the opposite of asking
+            // for every AP.
+            body["broadcastingDeviceFilter"] = null;
+            return;
+        }
+
+        body["broadcastingDeviceFilter"] = new JsonObject
+        {
+            ["type"] = filter.WireType,
+            [filter.IdsProperty] = new JsonArray(filter.Ids.Select(i => (JsonNode?)i.ToString()).ToArray()),
+        };
     }
 
     private static void ApplySecurity(JsonObject body, WifiBroadcastSpec s)
