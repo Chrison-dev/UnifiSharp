@@ -581,6 +581,173 @@ public class UnifiLegacyClientTests
             () => NetworkDhcpDns.With(JsonNode.Parse(json)!.AsObject(), ["10.20.0.53"]));
     }
 
+    // ── Controller settings + RemoteSyslog ────────────────────────────────────
+
+    // The row Network 10.6.109 returns before any target is configured, plus a field this
+    // library does not know about.
+    private const string RawSyslog =
+        """{"this_controller":true,"log_all_contents":true,"this_controller_encrypted_only":true,"site_id":"site1","_id":"set1","key":"rsyslogd","enabled":true,"future":{"nested":[1.50,null]}}""";
+
+    private static JsonObject Syslog() => JsonNode.Parse(RawSyslog)!.AsObject();
+
+    [Fact]
+    public async Task GetSettingRaw_reads_the_one_row_for_the_key()
+    {
+        var handler = new FakeHandler(Envelope($"[{RawSyslog}]"));
+        using var client = handler.Client();
+
+        var row = await client.GetSettingRawAsync("rsyslogd");
+
+        var get = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Get, get.Method);
+        Assert.EndsWith("/get/setting/rsyslogd", get.Uri.AbsolutePath);
+        Assert.True(JsonNode.DeepEquals(Syslog(), row));
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("""[{"key":"rsyslogd"},{"key":"rsyslogd"}]""")]
+    [InlineData("""[{"key":"mgmt"}]""")]
+    [InlineData("[null]")]
+    public async Task GetSettingRaw_refuses_anything_but_exactly_the_named_row(string data)
+    {
+        using var client = new FakeHandler(Envelope(data)).Client();
+
+        await Assert.ThrowsAsync<UnifiLegacyException>(() => client.GetSettingRawAsync("rsyslogd"));
+    }
+
+    [Fact]
+    public async Task ReplaceSettingRaw_puts_the_body_verbatim_to_key_and_id()
+    {
+        var handler = new FakeHandler(Envelope("[]"));
+        using var client = handler.Client();
+        var body = Syslog();
+
+        var echo = await client.ReplaceSettingRawAsync("rsyslogd", body);
+
+        var put = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Put, put.Method);
+        Assert.EndsWith("/rest/setting/rsyslogd/set1", put.Uri.AbsolutePath);
+        Assert.Equal(RawSyslog, put.Body);
+        Assert.True(JsonNode.DeepEquals(Syslog(), body));
+        Assert.NotSame(body, echo);
+    }
+
+    [Fact]
+    public async Task ReplaceSettingRaw_returns_the_controllers_row_not_the_body()
+    {
+        // The controller merges, so its echo can hold keys the body did not.
+        using var client = new FakeHandler(Envelope($"[{RawSyslog}]")).Client();
+
+        var echo = await client.ReplaceSettingRawAsync(
+            "rsyslogd", JsonNode.Parse("""{"_id":"set1","key":"rsyslogd"}""")!.AsObject());
+
+        Assert.True(JsonNode.DeepEquals(Syslog(), echo));
+    }
+
+    [Theory]
+    [InlineData("""{"_id":"set1"}""")]
+    [InlineData("""{"_id":"set1","key":"mgmt"}""")]
+    [InlineData("""{"key":"rsyslogd"}""")]
+    [InlineData("""{"_id":1,"key":"rsyslogd"}""")]
+    [InlineData("""{"_id":"a/../b","key":"rsyslogd"}""")]
+    public async Task ReplaceSettingRaw_refuses_a_body_that_is_not_the_named_setting(string json)
+    {
+        var handler = new FakeHandler(Envelope("[]"));
+        using var client = handler.Client();
+
+        await Assert.ThrowsAsync<ArgumentException>(
+            () => client.ReplaceSettingRawAsync("rsyslogd", JsonNode.Parse(json)!.AsObject()));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Theory]
+    [InlineData("a/../x")]
+    [InlineData("..")]
+    [InlineData("a?b=c")]
+    [InlineData("")]
+    public async Task Settings_reject_a_key_that_is_not_a_plain_path_segment(string key)
+    {
+        var handler = new FakeHandler(Envelope("[]"));
+        using var client = handler.Client();
+        var body = Syslog();
+        body["key"] = key;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => client.GetSettingRawAsync(key));
+        await Assert.ThrowsAsync<ArgumentException>(() => client.ReplaceSettingRawAsync(key, body));
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Settings_error_envelope_surfaces_the_api_msg()
+    {
+        using var client = new FakeHandler(
+            Envelope("[]", rc: "error", msg: "api.err.InvalidPayload"), HttpStatusCode.BadRequest).Client();
+
+        var ex = await Assert.ThrowsAsync<UnifiLegacyException>(
+            () => client.ReplaceSettingRawAsync("rsyslogd", Syslog()));
+
+        Assert.Contains("api.err.InvalidPayload", ex.Message);
+    }
+
+    [Fact]
+    public void RemoteSyslog_With_sets_the_target_and_preserves_every_other_key()
+    {
+        var input = Syslog();
+
+        var result = RemoteSyslog.With(input, "10.0.0.5", 5514, ["device", "critical"]);
+
+        const string expected =
+            """{"this_controller":false,"log_all_contents":false,"this_controller_encrypted_only":true,"site_id":"site1","_id":"set1","key":"rsyslogd","enabled":true,"future":{"nested":[1.50,null]},"ip":"10.0.0.5","port":5514,"contents":["device","critical"]}""";
+        Assert.Equal(expected, result.ToJsonString());
+        Assert.True(JsonNode.DeepEquals(Syslog(), input));
+    }
+
+    [Fact]
+    public void RemoteSyslog_With_marks_log_all_contents_only_when_every_category_is_listed()
+    {
+        string[] all =
+        [
+            "device", "client", "firewall_default_policy", "triggers", "updates", "admin_activity",
+            "critical", "security_detections", "vpn", "gateway", "access_points", "switches",
+        ];
+
+        Assert.True(RemoteSyslog.With(Syslog(), "h", 514, all)["log_all_contents"]!.GetValue<bool>());
+        Assert.False(RemoteSyslog.With(Syslog(), "h", 514, all[1..])["log_all_contents"]!.GetValue<bool>());
+    }
+
+    [Theory]
+    [InlineData(" ", 514, "device")]
+    [InlineData("h", 0, "device")]
+    [InlineData("h", 65536, "device")]
+    [InlineData("h", 514, " ")]
+    public void RemoteSyslog_With_rejects_a_bad_target(string host, int port, string content)
+    {
+        Assert.ThrowsAny<ArgumentException>(() => RemoteSyslog.With(Syslog(), host, port, [content]));
+    }
+
+    [Fact]
+    public void RemoteSyslog_With_rejects_empty_contents_and_another_settings_row()
+    {
+        Assert.Throws<ArgumentException>(() => RemoteSyslog.With(Syslog(), "h", 514, []));
+        Assert.Throws<ArgumentException>(
+            () => RemoteSyslog.With(JsonNode.Parse("""{"key":"mgmt"}""")!.AsObject(), "h", 514, ["device"]));
+    }
+
+    [Theory]
+    [InlineData("enabled", "\"yes\"")]
+    [InlineData("this_controller", "null")]
+    [InlineData("ip", "5")]
+    [InlineData("port", "true")]
+    [InlineData("contents", "\"device\"")]
+    public void RemoteSyslog_With_throws_on_a_shape_it_does_not_recognise(string name, string json)
+    {
+        var row = Syslog();
+        row[name] = JsonNode.Parse(json);
+
+        Assert.Throws<UnifiLegacyException>(() => RemoteSyslog.With(row, "h", 514, ["device"]));
+    }
+
     // Records each request (body read eagerly — the client disposes it) and answers with a
     // canned envelope. API-key options, so the session never makes a login request.
     private sealed class FakeHandler(string responseBody, HttpStatusCode status = HttpStatusCode.OK) : HttpMessageHandler

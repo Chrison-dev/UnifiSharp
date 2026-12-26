@@ -132,6 +132,73 @@ public sealed class UnifiLegacyClient : IDisposable
         return rows.Count > 0 ? rows[0] : body.DeepClone().AsObject();
     }
 
+    // ── Controller settings (get/setting, rest/setting) ──────────────────────
+    // One row per key ("rsyslogd", "mgmt", …). Raw only: each key has its own fields, so
+    // change named keys (e.g. RemoteSyslog.With) rather than restating a row from memory.
+
+    /// <summary>
+    /// One setting row as the controller sent it. Throws unless the controller returns exactly
+    /// one row whose <c>key</c> is <paramref name="key"/>. A key the controller does not have
+    /// is an API error (<c>api.err.Invalid</c> on 10.6.109), not an empty result.
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not a plain path segment.</exception>
+    public async Task<JsonObject> GetSettingRawAsync(string key, CancellationToken ct = default)
+    {
+        ThrowUnlessPlainSegment(key);
+        using var resp = await _session.SendAsync(HttpMethod.Get, $"get/setting/{key}", content: null, ct).ConfigureAwait(false);
+        var rows = RawRows(await ReadEnvelopeAsync<JsonObject?>(resp, $"setting/{key}", ct).ConfigureAwait(false), $"setting/{key}");
+        if (rows.Count != 1)
+        {
+            throw new UnifiLegacyException($"setting/{key}: expected exactly one row, got {rows.Count}");
+        }
+
+        return StringValue(rows[0], "key") == key
+            ? rows[0]
+            : throw new UnifiLegacyException($"setting/{key}: the controller returned a different setting");
+    }
+
+    /// <summary>
+    /// PUT <paramref name="body"/>, verbatim, to the setting <paramref name="key"/>.
+    /// <para><b>The controller merges; despite the name this does not replace the row.</b>
+    /// Observed on <c>rsyslogd</c>, Network 10.6.109: a key left out of the body keeps its
+    /// stored value, so a key cannot be removed this way. An array is replaced whole
+    /// (<c>[]</c> empties it). <c>null</c> (tried on <c>ip</c>) was rejected with HTTP 400. A key the setting does
+    /// not define was dropped <i>with an ok answer</i>, so a misspelt name fails silently —
+    /// re-read to confirm. Other setting keys and versions were not tested.</para>
+    /// <para>The same test showed the controller picks the row by <paramref name="key"/> and
+    /// ignores the id in the URL, hence the check on <c>body.key</c>. The caller's object is
+    /// not modified. Returns the controller's echo of the row, or a copy of
+    /// <paramref name="body"/> when the controller answers ok with no row.</para>
+    /// </summary>
+    /// <exception cref="ArgumentException"><paramref name="key"/> is not a plain path segment,
+    /// <paramref name="body"/>'s <c>key</c> is not <paramref name="key"/>, or its <c>_id</c> is
+    /// missing or not a plain path segment.</exception>
+    public async Task<JsonObject> ReplaceSettingRawAsync(string key, JsonObject body, CancellationToken ct = default)
+    {
+        ThrowUnlessPlainSegment(key);
+        ArgumentNullException.ThrowIfNull(body);
+        var bodyKey = StringValue(body, "key");
+        if (bodyKey != key)
+        {
+            throw new ArgumentException(
+                $"body.key is {(bodyKey is null ? "missing or not a string" : $"'{bodyKey}'")}, expected '{key}'.", nameof(body));
+        }
+
+        var id = StringValue(body, "_id")
+                 ?? throw new ArgumentException("body._id is missing or not a string.", nameof(body));
+        ThrowUnlessPlainSegment(id, nameof(body));
+
+        using var resp = await _session.SendAsync(
+            HttpMethod.Put, $"rest/setting/{key}/{id}", UnifiLegacySession.JsonBody(body.ToJsonString()), ct).ConfigureAwait(false);
+        var rows = RawRows(await ReadEnvelopeAsync<JsonObject?>(resp, $"setting/{key}", ct).ConfigureAwait(false), $"setting/{key}");
+        return rows.Count > 0 ? rows[0] : body.DeepClone().AsObject();
+    }
+
+    private static string? StringValue(JsonObject o, string name) =>
+        o.TryGetPropertyValue(name, out var node) && node?.GetValueKind() is JsonValueKind.String
+            ? node.GetValue<string>()
+            : null;
+
     // ── Known clients / DHCP reservations (rest/user) ─────────────────────────
     // NOTE there is no Delete here, deliberately. Removing a known client discards
     // its name and history along with the reservation; retiring a reservation is
