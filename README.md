@@ -110,6 +110,20 @@ unifisharp devices     # adopted devices per site (name, model, ip, mac, firmwar
 unifisharp clients     # connected clients per site (name, type, ip, connectedAt)
 ```
 
+## Remote syslog (controller settings)
+
+`UnifiLegacyClient` reads and writes one controller setting as raw JSON
+(`GetSettingRawAsync` / `ReplaceSettingRawAsync`); `RemoteSyslog.With` changes the syslog target:
+
+```csharp
+var row = await legacy.GetSettingRawAsync(RemoteSyslog.SettingKey);
+await legacy.ReplaceSettingRawAsync(RemoteSyslog.SettingKey,
+    RemoteSyslog.With(row, "10.0.0.5", 514, ["device", "critical"]));
+```
+
+The controller **merges** this write and silently drops keys it does not know: see
+[the findings](docs/verification/controller-settings.md).
+
 ## WiFi broadcasts (SSIDs)
 
 `UnifiWifiClient` writes SSIDs through the official integration API
