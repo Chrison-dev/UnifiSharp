@@ -29,19 +29,17 @@ namespace UnifiSharp.Tests;
 public sealed class UnifiContainerFixture : IAsyncLifetime
 {
     // Pinned by digest: Testcontainers only pulls an image that is missing, so a floating
-    // tag would silently keep whatever was pulled first. 5.1.42 is the current build; 5.0.8
-    // (sha256:71393f7a…) is what the Homelab compose container ran when the README's findings
-    // were first verified.
-    public const string Image = "hieutq/unifi-os-server:5.1.42@sha256:20cffff82df73b45d13fbb2dc21d4743e675f3d23516084fe849474115830d15";
+    // tag would silently keep whatever was pulled first. UniFi OS Server 6.0.24 (Network
+    // 10.6.109), the same image index as the Homelab test container (CT 3009).
+    public const string Image = "ghcr.io/unihosted/unifi-os-server-docker:6.0.24@sha256:c6a8a23da76c5f1aeae90285fd65f3b19d616c37df19700dc908ea2548f54149";
     public const string Username = "labadmin";
     public const string Password = "LabAdmin!2026";   // 8-64 chars (UniFi OS policy); throwaway, container-only
     public const string Label = "dev.chrison.unifisharp.tests";
 
     private const string SkipVariable = "UNIFISHARP_SKIP_CONTAINER_TESTS";
 
-    // First boot downloads Ubiquiti's installer into the fresh container, which takes
-    // minutes on a good line. Generous on purpose; UNIFISHARP_CONTAINER_STARTUP_MINUTES
-    // overrides it for slow links (or shortens it when the image is warm).
+    // Generous on purpose: it covers the image pull and a slow first boot.
+    // UNIFISHARP_CONTAINER_STARTUP_MINUTES overrides it.
     private static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromMinutes(20);
 
     private IContainer? _container;
@@ -82,12 +80,10 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
                 // real device adoption and would collide with the compose container.
                 .WithPortBinding(443, assignRandomHostPort: true)
                 .WithBindMount("/sys/fs/cgroup", "/sys/fs/cgroup", AccessMode.ReadWrite)
-                // 5.1.x's /entrypoint.sh never writes these two files (the vendor's own
-                // uos-entrypoint.sh does, from APP_MODEL/PRODUCT_NAME, but nothing runs it here).
-                // Without them `ubnt-tools id` reports an empty model, unifi-core dies with
-                // "Unsupported console model" and ulp-go exits with "no device info found".
-                .WithResourceMapping(System.Text.Encoding.ASCII.GetBytes("UOSSERVER\n"), "/usr/lib/app_model")
-                .WithResourceMapping(System.Text.Encoding.ASCII.GetBytes("uosserver\n"), "/usr/lib/product_name")
+                // The entrypoint exits without the first; the image defaults to an external MongoDB,
+                // which a single container has not got.
+                .WithEnvironment("UOS_SYSTEM_IP", "127.0.0.1")
+                .WithEnvironment("MONGO_INTERNAL", "true")
                 .WithCreateParameterModifier(p =>
                 {
                     // compose.yml's `cgroup: host`, cap set and tmpfs mounts: UniFi OS Server runs
@@ -168,7 +164,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             {
                 throw new TimeoutException(
                     $"UniFi OS container {name} was not ready within {timeout}; last status: {progress.Last} " +
-                    "(first boot downloads the installer; raise UNIFISHARP_CONTAINER_STARTUP_MINUTES on a slow link).", ex);
+                    "(the image may still be pulling; raise UNIFISHARP_CONTAINER_STARTUP_MINUTES on a slow link).", ex);
             }
 
             throw;
