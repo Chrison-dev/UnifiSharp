@@ -6,7 +6,6 @@ using UnifiSharp.Legacy;
 
 namespace UnifiSharp.Tests;
 
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
 
 // Pure unit tests for the legacy write adapter — no controller required.
 public class UnifiLegacyClientTests

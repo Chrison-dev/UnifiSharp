@@ -9,7 +9,6 @@ using Xunit;
 
 namespace UnifiSharp.Tests;
 
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
 
 /// <summary>
 /// A throwaway UniFi OS Server, started by Testcontainers for the legacy WRITE tests and

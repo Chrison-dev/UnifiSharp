@@ -14,7 +14,6 @@ namespace UnifiSharp.Tests;
 //   silently point at the live home gateway and create a VLAN on it. No env, no risk.
 // • READ-ONLY tests (UnifiLegacyReadOnlyLiveTests) use LegacyReadOnlyFixture, which does
 //   take its controller from the environment — safe to point at a real gateway.
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
 
 /// <summary>
 /// Any configured controller, in either auth mode — for checks that only READ.

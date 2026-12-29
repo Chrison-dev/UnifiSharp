@@ -23,7 +23,7 @@ flowchart LR
   SPEC["📜 UniFi OpenAPI 3.1<br/>(console / beezly mirror)"] --> KIOTA["⚙️ Kiota (pinned tool)<br/>generate C# client"]
   KIOTA --> API["📦 UnifiSharp.Api<br/>generated · tracks UniFi release"]
   API --> RT["✍️ UnifiSharp<br/>hand-written runtime (X-API-KEY)"]
-  RT --> LEG["🧩 UnifiSharp.Legacy<br/>write adapter · API-key or session<br/>(port-forwards · firewall · networks<br/>clients · static DNS)"]
+  RT --> LEG["🧩 UnifiSharp.Legacy (namespace in UnifiSharp)<br/>API-key or session<br/>(port-forwards · NAT · firewall groups<br/>networks · clients · static DNS)"]
   classDef gen fill:#e0e7ff,stroke:#4f46e5;
   class API gen;
 ```
@@ -32,17 +32,19 @@ The UniFi spec is already OpenAPI 3.1, so — unlike ProxmoxSharp — there's **
 converter**; Kiota consumes it directly. The generated client is **regenerated
 on build** (only when the spec changes) and **not committed**.
 
-> **Write coverage caveat (per ADR-0003):** the official API is read-mostly today
-> (firewall rules / port profiles not yet exposed; full write rolling out through
-> 2026). Those will be filled by a thin, deletable **legacy adapter** later. This
-> repo starts **read-only**.
+> **Two APIs, both lasting.** Writes go to the official API where it documents them
+> and it has been checked to do the job (firewall policies and SSIDs have clients here).
+> The **legacy adapter**, the `UnifiSharp.Legacy` namespace in the same package, covers
+> what the official API has no operation for (port forwards, NAT rules, DHCP
+> reservations, firewall groups) and what has not moved across (networks, static DNS).
+> See the [boundary review](docs/architecture/2026-12-api-boundary-review.md).
 
 ## Projects & versioning
 
 | Project | What | Version |
 | --- | --- | --- |
 | `src/UnifiSharp.Api/` | Kiota-generated client. `Generated/` produced on build (gitignored). | **Tracks the UniFi Network API release** (e.g. `11.0.97`). |
-| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer** (`0.4.0`). |
+| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer** (`0.5.1`). |
 | `tests/UnifiSharp.Tests/` | Unit tests. | — |
 
 ## Build
@@ -175,7 +177,7 @@ unifisharp wifi delete <id>
 | Mode | Set | Notes |
 |---|---|---|
 | **API key** | `UNIFI_API_KEY` + (`UNIFI_LEGACY_BASE_URL` or `UNIFI_LOCAL_HOST`) | `X-API-KEY` on every request — no login, cookie or CSRF token. Preferred against a real gateway; the same key the integration API uses. |
-| **Session** | `UNIFI_USERNAME` + `UNIFI_PASSWORD` + base URL | `POST /api/auth/login`. The only mode the `.containers/unifi` test container supports, since it can't mint API keys. |
+| **Session** | `UNIFI_USERNAME` + `UNIFI_PASSWORD` + base URL | `POST /api/auth/login`. What the container tests use. The test controller can also mint an API key (`POST /proxy/users/api/v2/user/self/keys`); the official `/integration` API needs one and rejects the session cookie. |
 
 With `UNIFI_LOCAL_HOST` alone the site URL is derived as
 `https://<host>/proxy/network/api/s/default`.
@@ -226,8 +228,8 @@ alike. Assuming otherwise fails only at runtime, against a real controller:
 | | legacy `…/api/s/<site>` | v2 `…/v2/api/site/<site>` |
 |---|---|---|
 | response | `{ "meta": {...}, "data": [...] }` | bare JSON array / object |
-| update | **partial** — send only changed fields | **full replacement** — a partial PUT is `400 Validation failed` |
-| covers | port-forwards, firewall groups, networks, clients | static DNS |
+| update | **partial** — omitted keys are kept | **full replacement** — a partial PUT is `400 Validation failed` |
+| covers | port-forwards, firewall groups, networks, clients | static DNS, NAT rules |
 
 That is why `UnifiStaticDnsRecord` is non-nullable throughout while the legacy DTOs are
 nullable: on v2 a partial is not something you can send, so the type should not suggest it.
@@ -299,5 +301,4 @@ await fw.CreateAsync(spec, names);
 Read client + `discover` + `unifisharp` CLI building from the 11.0.97 spec.
 Live read tests skip without `UNIFI_*` — run them against the
 [`.containers/unifi`](https://github.com/Chrison-dev/Homelab/tree/main/.containers/unifi)
-test controller (never the live network). Legacy write tests start their own container. **Next:** the legacy write adapter
-(firewall rules / port profiles) once verified against the container.
+test controller (never the live network). Legacy write tests start their own container.

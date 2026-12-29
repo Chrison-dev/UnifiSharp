@@ -3,6 +3,20 @@
 Does the split of generated `.Api`, hand-written runtime and Legacy adapter still fit, now that
 the official API documents writes for some of what Legacy covers?
 
+## Outcome (updated 29 December)
+
+Option A was adopted. PR #33 was closed, SSIDs are built on the official API (#47) and the pin
+is on 11.0.97 (#44). The text below is the review as written on 23 December, before any
+controller test. The tests (#39–#43, on Network 10.5.67) changed three things:
+
+- **The ids do map.** Each `rest/networkconf` document has `external_id` equal to the official
+  network `id`. The claim below that nothing maps them is wrong.
+- **Network updates stay legacy:** an official VLAN-only update drops DHCP DNS.
+- **A legacy `networkconf` PUT merges** omitted keys on a corporate network.
+
+Static DNS can move (wildcards are accepted and both APIs share one store), but nothing needs it
+to. An API key can be created on the test controller, so official writes can be tested there.
+
 ## Recommendation
 
 - **Keep the three layers and the current packages.** Move the *boundary*, not the projects.
