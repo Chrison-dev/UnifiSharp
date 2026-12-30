@@ -21,9 +21,9 @@
 
   <ItemGroup>
     <!-- Pinned to the set used across the homelab (matches Homelab/build). Bump deliberately. -->
-    <PackageReference Include="Fallout.Build" Version="10.4.0" />
-    <PackageReference Include="Fallout.Common" Version="10.4.0" />
-    <PackageReference Include="Fallout.Components" Version="10.4.0" />
+    <PackageReference Include="Fallout.Build" Version="10.5.2" />
+    <PackageReference Include="Fallout.Common" Version="10.5.2" />
+    <PackageReference Include="Fallout.Components" Version="10.5.2" />
   </ItemGroup>
 
 </Project>
