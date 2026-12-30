@@ -85,7 +85,9 @@ public class UnifiLegacyReadOnlyLiveTests : IClassFixture<LegacyReadOnlyFixture>
 
         // Exercises the whole v2 path: a different base URL from the legacy surface, a bare
         // array instead of {meta,data}, reached through SendAbsoluteAsync.
+#pragma warning disable CS0618 // obsolete, but still shipped and still checked
         var records = await _fixture.Client!.ListStaticDnsAsync();
+#pragma warning restore CS0618
 
         Assert.All(records, r =>
         {
