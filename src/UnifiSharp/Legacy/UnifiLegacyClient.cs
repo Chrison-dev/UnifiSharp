@@ -229,9 +229,16 @@ public sealed class UnifiLegacyClient : IDisposable
         return await ReadV2Async<IReadOnlyList<UnifiStaticDnsRecord>>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
     }
 
+    // The rows as sent, for tests that need what the controller stored.
+    internal async Task<JsonArray> ListStaticDnsRawAsync(CancellationToken ct = default)
+    {
+        using var resp = await _session.SendAbsoluteAsync(HttpMethod.Get, StaticDnsUrl(), null, ct).ConfigureAwait(false);
+        return await ReadV2Async<JsonArray>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
+    }
+
     public async Task<UnifiStaticDnsRecord> CreateStaticDnsAsync(UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
-        var body = UnifiLegacySession.JsonBody(JsonSerializer.Serialize(spec with { Id = null }, SerializerOptions));
+        var body = UnifiLegacySession.JsonBody(StaticDnsBody(spec with { Id = null }));
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Post, StaticDnsUrl(), body, ct).ConfigureAwait(false);
         return await ReadV2Async<UnifiStaticDnsRecord>(resp, "static-dns", ct).ConfigureAwait(false)
                ?? throw new UnifiLegacyException("create static-dns: ok but no object returned");
@@ -241,7 +248,7 @@ public sealed class UnifiLegacyClient : IDisposable
     public async Task<UnifiStaticDnsRecord> UpdateStaticDnsAsync(string id, UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        var body = UnifiLegacySession.JsonBody(JsonSerializer.Serialize(spec with { Id = id }, SerializerOptions));
+        var body = UnifiLegacySession.JsonBody(StaticDnsBody(spec with { Id = id }));
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Put, StaticDnsUrl(id), body, ct).ConfigureAwait(false);
         return await ReadV2Async<UnifiStaticDnsRecord>(resp, "static-dns", ct).ConfigureAwait(false) ?? spec;
     }
@@ -251,6 +258,29 @@ public sealed class UnifiLegacyClient : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(id);
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Delete, StaticDnsUrl(id), null, ct).ConfigureAwait(false);
         await ReadV2Async<JsonElement?>(resp, "static-dns", ct).ConfigureAwait(false);   // throws on failure
+    }
+
+    // MX and TXT are refused (400) for carrying a field they do not use, even at 0. A field at 0
+    // (which Ttl also reports for these types when left at 300) is left out; any other value is
+    // sent, so the controller refuses it out loud instead of it being dropped here.
+    internal static string StaticDnsBody(UnifiStaticDnsRecord spec)
+    {
+        var body = JsonSerializer.SerializeToNode(spec, SerializerOptions)!.AsObject();
+        string[] unused = spec.RecordType.ToUpperInvariant() switch
+        {
+            "MX" => ["ttl", "port", "weight"],
+            "TXT" => ["ttl", "port", "weight", "priority"],
+            _ => [],
+        };
+        foreach (var field in unused)
+        {
+            if (body[field]!.GetValue<int>() == 0)
+            {
+                body.Remove(field);
+            }
+        }
+
+        return body.ToJsonString();
     }
 
     // ── Custom NAT rules (v2 site API: nat) ───────────────────────────────────
