@@ -212,15 +212,15 @@ UNIFISHARP_CONTAINER_STARTUP_MINUTES=40 dotnet test   # slow link (default 20)
   than start a `SYS_ADMIN` container elsewhere and send writes to it.
 - **The image is pinned** (Testcontainers only pulls a missing image, so a floating tag would
   keep whatever was pulled first). Bump the tag and digest deliberately.
-- **First boot is slow:** every fresh container downloads Ubiquiti's installer (minutes).
+- **The first run pulls the image**, which already holds UniFi OS Server (6.0.24, Network
+  10.6.109). The pin is amd64 and arm64; it has not been tried on arm64.
 - It gets its own name (`unifisharp-tests-…`), a random host port and only port 443, so it
   runs beside a manually bootstrapped `unifi-os-server` container without touching it.
 - Testcontainers finds the runtime through `DOCKER_HOST`, `~/.testcontainers.properties` or
   the Docker context. A stale `tc.host` / `docker.host` in that properties file (say, from
   an uninstalled Testcontainers Desktop) makes the tests skip;
   `DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock` overrides it for OrbStack.
-- **CI is untested.** A runner needs a privileged-enough Docker daemon and network access to
-  Ubiquiti's download servers; budget for the installer download on every run.
+- **CI runs them** on the GitHub-hosted `ubuntu-latest` runner.
 
 ### Two surfaces, two sets of rules
 
