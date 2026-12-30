@@ -38,7 +38,8 @@
         "Verbose",
         "Normal",
         "Minimal",
-        "Quiet"
+        "Quiet",
+        "Information"
       ]
     },
     "FalloutBuild": {
@@ -57,7 +58,7 @@
         },
         "NoLogo": {
           "type": "boolean",
-          "description": "Disables displaying the NUKE logo"
+          "description": "Disables displaying the Fallout logo"
         },
         "Partition": {
           "type": "string",
@@ -111,15 +112,16 @@
       "properties": {
         "NuGetApiKey": {
           "type": "string",
-          "description": "API key for the push. In CI this is the short-lived key from NuGet/login (Trusted Publishing), never a stored secret"
+          "description": "API key for the push",
+          "default": "Secrets must be entered via 'fallout :secrets [profile]'"
         },
         "NuGetSource": {
           "type": "string",
-          "description": "nuget.org push source"
+          "description": "Push source"
         },
-        "VersionSuffix": {
+        "ReleaseTag": {
           "type": "string",
-          "description": "Prerelease suffix appended to VersionPrefix (e.g. 'preview.42'). Empty → stable"
+          "description": "The release tag (e.g. '0.6.0' or '0.6.0-rc.1'). Empty → GitVersion decides"
         }
       }
     },
