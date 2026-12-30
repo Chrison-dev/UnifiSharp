@@ -1,10 +1,7 @@
 using System.Text.Json;
 using UnifiSharp.Legacy;
 
-// Legacy controller write commands for the CLI. Isolated here so the one
-// CS0618 suppression (the legacy client is intentionally [Obsolete]) doesn't
-// spread across Program.cs.
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
+// Legacy controller write commands for the CLI, kept apart from Program.cs.
 
 internal static class LegacyCli
 {

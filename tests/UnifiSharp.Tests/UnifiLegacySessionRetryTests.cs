@@ -3,7 +3,6 @@ using UnifiSharp.Legacy;
 
 namespace UnifiSharp.Tests;
 
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
 
 // Session auth re-logs-in on a 401 and repeats the request. The repeat must carry the same
 // body and headers, not throw because the first attempt disposed them.

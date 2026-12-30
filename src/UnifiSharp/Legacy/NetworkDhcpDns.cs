@@ -63,8 +63,8 @@ public static class NetworkDhcpDns
     /// <summary>
     /// A deep clone of <paramref name="network"/> with <c>dhcpd_dns_enabled</c> true, slots
     /// 1..n set to <paramref name="servers"/> in order and the remaining slots blanked to
-    /// <c>""</c> (blanked, not removed: the PUT is a full replacement and an absent key is not
-    /// a cleared one). No other key is touched and the input is never mutated.
+    /// <c>""</c> (blanked, not removed: the controller keeps keys a PUT omits, so an absent key
+    /// clears nothing). No other key is touched and the input is never mutated.
     /// </summary>
     /// <exception cref="ArgumentException">0 or more than <see cref="MaxServers"/> servers, or a blank entry.</exception>
     /// <exception cref="UnifiLegacyException">A DNS key is present but not the shape <see cref="Read"/> accepts.</exception>

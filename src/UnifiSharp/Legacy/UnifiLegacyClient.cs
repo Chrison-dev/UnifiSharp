@@ -5,18 +5,13 @@ using System.Text.Json.Serialization;
 namespace UnifiSharp.Legacy;
 
 /// <summary>
-/// Write client for the <b>legacy</b> UniFi controller REST API — port-forwards,
-/// firewall groups, and networks/VLANs. The official integration API
-/// (<see cref="UnifiApi"/>) has no endpoints for these yet (rolling out through
-/// 2026), so this is the stopgap write path.
-/// <para><b>Thin, isolated, deletion-ready</b> (ADR-0003): the legacy API is
-/// undocumented and version-brittle. When Ubiquiti ships the official write
-/// endpoints, delete this whole namespace and switch callers to the generated
-/// client.</para>
+/// Client for the <b>legacy</b> UniFi controller REST API (site and v2): port forwards, NAT
+/// rules, firewall groups, networks/VLANs, known clients and static DNS.
+/// <para>A lasting part of the library, not a stopgap: the official integration API
+/// (<see cref="UnifiApi"/>) has no operation for port forwards, NAT rules, firewall groups or
+/// reservations. The legacy API is undocumented and version-brittle, so prefer the official
+/// API where it has been verified to do the job.</para>
 /// </summary>
-[Obsolete("Legacy undocumented UniFi controller API. Replace with the official integration API " +
-          "write endpoints once Ubiquiti ships them (rolling out through 2026); see ADR-0003. " +
-          "Isolated + deletion-ready by design.")]
 public sealed class UnifiLegacyClient : IDisposable
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
@@ -75,9 +70,9 @@ public sealed class UnifiLegacyClient : IDisposable
         => DeleteAsync("networkconf", id, ct);
 
     // NOTE there is no UpdateNetworkAsync(UnifiNetwork), deliberately. UnifiNetwork models
-    // ~12 of a live network's ~63 fields and rest/networkconf/{id} is a full replacement,
-    // so a typed update would silently reset the rest. Updates go through the raw trio
-    // below: read the whole object, change named keys (e.g. NetworkDhcpDns.With), put it back.
+    // ~12 of a live network's ~63 fields. The controller keeps keys a PUT omits (observed on a
+    // corporate network, Network 10.5.67), but other purposes are untried. Updates go through
+    // the raw trio below: read the whole object, change named keys (e.g. NetworkDhcpDns.With), put it back.
 
     /// <summary>Every network as the controller sent it — no field dropped, no number re-formatted.</summary>
     public Task<IReadOnlyList<JsonObject>> ListNetworksRawAsync(CancellationToken ct = default)
@@ -99,7 +94,7 @@ public sealed class UnifiLegacyClient : IDisposable
     }
 
     /// <summary>
-    /// Replace a network wholesale with <paramref name="body"/>, sent verbatim. Pass an object
+    /// PUT <paramref name="body"/> to a network, verbatim. Pass an object
     /// read by <see cref="GetNetworkRawAsync"/> and changed in place of named keys only; the
     /// caller's object is not modified. Returns the controller's echo of the network, or a copy
     /// of <paramref name="body"/> when the controller answers ok with no row — re-read to confirm.
@@ -113,7 +108,7 @@ public sealed class UnifiLegacyClient : IDisposable
     {
         ThrowUnlessPlainSegment(id);
         ArgumentNullException.ThrowIfNull(body);
-        // The PUT replaces the network at {id} with whatever body says, so a body read from
+        // The PUT writes every key in body onto the network at {id}, so a body read from
         // another network would silently overwrite this one with it. Missing counts as mismatch.
         var bodyId = body.TryGetPropertyValue("_id", out var idNode) && idNode?.GetValueKind() is JsonValueKind.String
             ? idNode.GetValue<string>()
