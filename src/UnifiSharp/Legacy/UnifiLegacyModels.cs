@@ -158,6 +158,7 @@ public sealed record UnifiStaticDnsRecord
     /// <summary>The answer — an address for A/AAAA, a target for CNAME.</summary>
     [JsonPropertyName("value")] public string Value { get; init; } = "";
     [JsonPropertyName("enabled")] public bool Enabled { get; init; } = true;
+    /// <summary>Not used by MX or TXT: left out of the write while it is 300 or 0.</summary>
     [JsonPropertyName("ttl")] public int Ttl { get; init; } = 300;
     /// <summary>SRV only; the controller stores 0 for every other type.</summary>
     [JsonPropertyName("port")] public int Port { get; init; }

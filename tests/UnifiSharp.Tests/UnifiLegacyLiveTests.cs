@@ -200,6 +200,75 @@ public class UnifiLegacyLiveTests
         Assert.False(string.IsNullOrEmpty(created.Id));
         await client.DeleteNetworkAsync(created.Id!);
     }
+
+    [SkippableFact]
+    public async Task VlanOnly_network_create_read_delete_roundtrip()
+    {
+        Skip.If(_fixture.SkipReason is not null, _fixture.SkipReason);
+        var client = _fixture.Client;
+
+        var created = await client.CreateNetworkAsync(new UnifiNetwork
+        {
+            Name = "unifisharp-test-vlan-only",
+            Purpose = "vlan-only",
+            VlanEnabled = true,
+            Vlan = "3991",
+        });
+
+        try
+        {
+            Assert.False(string.IsNullOrEmpty(created.Id));
+            var read = Assert.Single(await client.ListNetworksAsync(), n => n.Id == created.Id);
+            Assert.Equal("unifisharp-test-vlan-only", read.Name);
+            Assert.Equal("vlan-only", read.Purpose);
+            Assert.True(read.VlanEnabled);
+            Assert.Equal("3991", read.Vlan);
+            Assert.Null(read.IpSubnet);
+        }
+        finally
+        {
+            await client.DeleteNetworkAsync(created.Id!);
+        }
+
+        Assert.DoesNotContain(await client.ListNetworksAsync(), n => n.Id == created.Id);
+    }
+
+    [SkippableTheory]
+    [InlineData("A", "a.m61.invalid", "10.231.40.1", "10.231.40.2", 0, 0, 0)]
+    [InlineData("AAAA", "aaaa.m61.invalid", "fd00::1", "fd00::2", 0, 0, 0)]
+    [InlineData("CNAME", "cname.m61.invalid", "one.m61.invalid", "two.m61.invalid", 0, 0, 0)]
+    [InlineData("MX", "mx.m61.invalid", "mail1.m61.invalid", "mail2.m61.invalid", 0, 10, 0)]
+    [InlineData("TXT", "txt.m61.invalid", "first", "second", 0, 0, 0)]
+    [InlineData("SRV", "_sip._tcp.m61.invalid", "sip1.m61.invalid", "sip2.m61.invalid", 5060, 10, 5)]
+    [InlineData("NS", "ns.m61.invalid", "10.231.40.3", "10.231.40.4", 0, 0, 0)]
+    public async Task StaticDns_record_type_create_update_delete_roundtrip(
+        string type, string key, string value, string newValue, int port, int priority, int weight)
+    {
+        Skip.If(_fixture.SkipReason is not null, _fixture.SkipReason);
+        var client = _fixture.Client;
+
+        var created = await client.CreateStaticDnsAsync(new UnifiStaticDnsRecord
+        {
+            Key = key, RecordType = type, Value = value, Port = port, Priority = priority, Weight = weight,
+        });
+
+        try
+        {
+            var read = Assert.Single(await client.ListStaticDnsAsync(), r => r.Id == created.Id);
+            Assert.Equal((key, type, value), (read.Key, read.RecordType, read.Value));
+            Assert.Equal((port, priority, weight), (read.Port, read.Priority, read.Weight));
+
+            // The record as read back, changed in one place: what a reconcile sends.
+            await client.UpdateStaticDnsAsync(created.Id!, read with { Value = newValue });
+            Assert.Equal(newValue, Assert.Single(await client.ListStaticDnsAsync(), r => r.Id == created.Id).Value);
+        }
+        finally
+        {
+            await client.DeleteStaticDnsAsync(created.Id!);
+        }
+
+        Assert.DoesNotContain(await client.ListStaticDnsAsync(), r => r.Id == created.Id);
+    }
 }
 
 /// <summary>

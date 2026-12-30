@@ -204,6 +204,33 @@ public class UnifiLegacyClientTests
         Assert.DoesNotContain("\"_id\"", json);   // server-assigned; omitted on create
     }
 
+    // The controller answers 400 to a field the type does not use, even at 0.
+    [Theory]
+    [InlineData("MX", "port ttl weight")]
+    [InlineData("TXT", "port ttl weight priority")]
+    public void StaticDns_write_body_omits_the_fields_the_record_type_rejects(string type, string rejected)
+    {
+        var body = UnifiLegacyClient.StaticDnsBody(new UnifiStaticDnsRecord { Key = "lab.example", RecordType = type, Value = "v" });
+
+        foreach (var field in rejected.Split(' '))
+        {
+            Assert.DoesNotContain($"\"{field}\":", body);
+        }
+
+        Assert.Contains("\"value\":\"v\"", body);
+    }
+
+    [Fact]
+    public void StaticDns_write_body_keeps_an_unusable_value_the_caller_chose()
+    {
+        // Dropping it would answer ok and never read back equal; sending it gets a loud 400.
+        var body = UnifiLegacyClient.StaticDnsBody(
+            new UnifiStaticDnsRecord { Key = "lab.example", RecordType = "TXT", Value = "v", Ttl = 600, Priority = 10 });
+
+        Assert.Contains("\"ttl\":600", body);
+        Assert.Contains("\"priority\":10", body);
+    }
+
     // ---- API-key auth mode ----
 
     private static UnifiLegacyOptions KeyOptions() =>
