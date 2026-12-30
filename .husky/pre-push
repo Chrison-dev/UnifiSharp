@@ -6,11 +6,10 @@ husky_sh="$(dirname -- "$0")/_/husky.sh"
 [ -f "$husky_sh" ] && . "$husky_sh"
 
 # ── Why this exists ───────────────────────────────────────────────────────────
-# On 2026-06-29 a commit was lost by pushing onto a branch whose PR was already
-# merged (the branch lingered; the push had no path to main). Branch protection
-# isn't available on this private free-tier repo, so this client-side hook is the
-# substitute. Blocks three things; bypass with:  git push --no-verify
-#   1. direct pushes to main/master (PR-only — merges land via squash on GitHub)
+# A commit was once lost by pushing onto a branch whose PR was already merged.
+# This hook catches that and the other mistakes before the server does. Blocks three
+# things; bypass with:  git push --no-verify
+#   1. direct pushes to develop or main (PR only)
 #   2. non-fast-forward (force) pushes (history rewrite)
 #   3. pushing onto a branch whose PR is already MERGED/CLOSED (a dead branch)
 # ──────────────────────────────────────────────────────────────────────────────
@@ -26,9 +25,9 @@ while read -r local_ref local_sha remote_ref remote_sha; do
   # branch deletion (local sha all-zero) — allow; that's the cleanup path
   [ "$local_sha" = "$ZERO" ] && continue
 
-  # 1) never push straight to the trunk
-  if [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
-    echo "✋ pre-push: direct push to '$branch' is blocked — open a PR (squash-merge on GitHub)." >&2
+  # 1) never push straight to a long-lived branch
+  if [ "$branch" = "develop" ] || [ "$branch" = "main" ] || [ "$branch" = "master" ]; then
+    echo "✋ pre-push: direct push to '$branch' is blocked — open a PR." >&2
     rc=1
     continue
   fi
@@ -45,7 +44,7 @@ while read -r local_ref local_sha remote_ref remote_sha; do
     state="$(gh pr view "$branch" --json state -q .state 2>/dev/null || true)"
     if [ "$state" = "MERGED" ] || [ "$state" = "CLOSED" ]; then
       echo "✋ pre-push: the PR for '$branch' is already $state — don't build on a dead branch." >&2
-      echo "   Start fresh:  git checkout main && git pull && git checkout -b <new-branch>" >&2
+      echo "   Start fresh:  git checkout develop && git pull && git checkout -b <new-branch>" >&2
       rc=1
       continue
     fi
