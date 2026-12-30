@@ -223,12 +223,14 @@ public sealed class UnifiLegacyClient : IDisposable
     // changed field returns 400 Validation failed, where rest/user accepts exactly that.
     // Hence UnifiStaticDnsRecord is non-nullable throughout and Update takes a whole record.
 
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.ListAsync (official API).")]
     public async Task<IReadOnlyList<UnifiStaticDnsRecord>> ListStaticDnsAsync(CancellationToken ct = default)
     {
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Get, StaticDnsUrl(), null, ct).ConfigureAwait(false);
         return await ReadV2Async<IReadOnlyList<UnifiStaticDnsRecord>>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
     }
 
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.CreateAsync (official API).")]
     public async Task<UnifiStaticDnsRecord> CreateStaticDnsAsync(UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
         var body = UnifiLegacySession.JsonBody(JsonSerializer.Serialize(spec with { Id = null }, SerializerOptions));
@@ -238,6 +240,7 @@ public sealed class UnifiLegacyClient : IDisposable
     }
 
     /// <summary>Replace a record wholesale. Pass the full desired state — partials are rejected.</summary>
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.UpdateAsync (official API).")]
     public async Task<UnifiStaticDnsRecord> UpdateStaticDnsAsync(string id, UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
@@ -246,6 +249,7 @@ public sealed class UnifiLegacyClient : IDisposable
         return await ReadV2Async<UnifiStaticDnsRecord>(resp, "static-dns", ct).ConfigureAwait(false) ?? spec;
     }
 
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.DeleteAsync (official API).")]
     public async Task DeleteStaticDnsAsync(string id, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);

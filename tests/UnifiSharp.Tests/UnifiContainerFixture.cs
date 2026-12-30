@@ -1,17 +1,19 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using UnifiSharp.Legacy;
+using UnifiSharp.Networks;
 using Xunit;
 
 namespace UnifiSharp.Tests;
 
 
 /// <summary>
-/// A throwaway UniFi OS Server, started by Testcontainers for the legacy WRITE tests and
+/// A throwaway UniFi OS Server, started by Testcontainers for the WRITE tests and
 /// removed when the run ends. Same image and settings as
 /// <c>.containers/unifi/compose.yml</c> in the Homelab repo, plus the first-run setup that
 /// <c>bootstrap.sh</c> performs.
@@ -51,6 +53,11 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
         _client ?? throw new InvalidOperationException($"UniFi container is not available: {SkipReason}");
     private UnifiLegacyClient? _client;
 
+    /// <summary>Options for the official API on the same container, with a key minted for this run.</summary>
+    public UnifiClientOptions Integration =>
+        _integration ?? throw new InvalidOperationException($"UniFi container is not available: {SkipReason}");
+    private UnifiClientOptions? _integration;
+
     /// <summary>How long the container took to become usable — reported, not asserted.</summary>
     public TimeSpan StartupTime { get; private set; }
 
@@ -69,8 +76,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
 
         try
         {
-            _container = new ContainerBuilder()
-                .WithImage(Image)
+            _container = new ContainerBuilder(Image)
                 // Our own name and label, never the compose container's `unifi-os-server`: a
                 // manually bootstrapped one may be running and is not ours to reuse or stop.
                 .WithName($"unifisharp-tests-{Guid.NewGuid().ToString("N")[..8]}")
@@ -153,6 +159,8 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             // One login for the whole run, so the tests never add to the login rate limit.
             progress.Last = "logging the shared session in";
             await session.LoginAsync(cts.Token);
+
+            _integration = await MintApiKeyAsync(root, session, progress, cts.Token);
         }
         catch (Exception ex)
         {
@@ -161,6 +169,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             var name = _container.Name;
             await DisposeAsync();
             _client = null;
+            _integration = null;
             _container = null;
             if (ex is OperationCanceledException && cts.IsCancellationRequested)
             {
@@ -182,6 +191,48 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
         {
             await _container.DisposeAsync();
         }
+    }
+
+    // The official API refuses the session cookie, so it needs a key, which the logged-in admin can
+    // mint (docs/verification/m1-integration-auth.md). The key goes with the container.
+    private static async Task<UnifiClientOptions> MintApiKeyAsync(
+        Uri root, UnifiLegacySession session, StartupProgress progress, CancellationToken ct)
+    {
+        progress.Last = "minting an API key";
+        using var resp = await session.SendAbsoluteAsync(HttpMethod.Post, new Uri(root, "/proxy/users/api/v2/user/self/keys"),
+            JsonContent.Create(new { name = "unifisharp-tests" }), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"minting an API key was refused ({(int)resp.StatusCode}): {(body.Length > 300 ? body[..300] : body)}");
+        }
+
+        // The body holds the key, so it stays out of the message.
+        var key = (string?)JsonNode.Parse(body)?["data"]?["full_api_key"]
+            ?? throw new InvalidOperationException("minting an API key succeeded but returned no data.full_api_key");
+        var options = new UnifiClientOptions
+        {
+            BaseUrl = new Uri(root, "/proxy/network/integration"),
+            ApiKey = key,
+            VerifyTls = false,
+        };
+
+        // Ready means the key is accepted and the site is there.
+        using var probe = new UnifiNetworkClient(options);
+        await Bootstrap.UntilAsync(progress, "waiting for the official API", async () =>
+        {
+            try
+            {
+                await probe.GetSiteIdAsync(ct);
+                return true;
+            }
+            catch (UnifiNetworkException ex)
+            {
+                progress.Last = $"official API: {ex.Message}";
+                return false;
+            }
+        }, ct);
+        return options;
     }
 
     /// <summary>
@@ -427,7 +478,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             }, ct);
         }
 
-        private static async Task UntilAsync(StartupProgress progress, string step, Func<Task<bool>> ready, CancellationToken ct)
+        public static async Task UntilAsync(StartupProgress progress, string step, Func<Task<bool>> ready, CancellationToken ct)
         {
             progress.Last = step;
             while (true)

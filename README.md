@@ -33,10 +33,12 @@ converter**; Kiota consumes it directly. The generated client is **regenerated
 on build** (only when the spec changes) and **not committed**.
 
 > **Two APIs, both lasting.** Writes go to the official API where it documents them
-> and it has been checked to do the job (firewall policies and SSIDs have clients here).
+> and it has been checked to do the job (firewall policies, SSIDs, static DNS and VLAN-only
+> networks have clients here).
 > The **legacy adapter**, the `UnifiSharp.Legacy` namespace in the same package, covers
 > what the official API has no operation for (port forwards, NAT rules, DHCP
-> reservations, firewall groups) and what has not moved across (networks, static DNS).
+> reservations, firewall groups) and what has not moved across (network updates, networks
+> with a gateway).
 > See the [boundary review](docs/architecture/2026-12-api-boundary-review.md).
 
 ## Projects & versioning
@@ -172,6 +174,56 @@ unifisharp wifi update <id> --json '{"hideName":true}'
 unifisharp wifi delete <id>
 ```
 
+## Static DNS (`UnifiSharp.Dns`)
+
+`UnifiDnsClient` lists, creates, updates and deletes static DNS records through the official
+API (`/v1/sites/{siteId}/dns/policies`), with `UnifiClientOptions` (API key).
+
+```csharp
+using var dns = new UnifiDnsClient(UnifiClientOptions.TryFromEnvironment()!);
+var record = await dns.CreateAsync(new DnsRecordSpec
+{
+    Type = DnsRecordType.A, Domain = "*.lab.example.com", Value = "10.10.0.13",
+});
+await dns.UpdateAsync(record.Id, new() { Value = "10.10.0.14" });   // everything else is kept
+```
+
+- A, AAAA, CNAME, MX, TXT, SRV and forward-domain. `Value` is the answer whatever the type.
+- A, AAAA and CNAME need a TTL; without one the client sends 300. The others have none.
+- **Wildcards** work for A and AAAA. The controller refuses them for CNAME and TXT.
+- These are the records the legacy `static-dns` methods manage, now `[Obsolete]`. The ids differ
+  and neither API returns the other's, so match on type, domain and value when moving across.
+- See [the findings](docs/verification/m4-dns-policies.md). Resolution was not tested.
+
+```bash
+unifisharp dns create --json '{"type":"A_RECORD","domain":"*.lab.example.com","value":"10.10.0.13"}'
+unifisharp dns list
+unifisharp dns update <id> --json '{"value":"10.10.0.14"}'
+unifisharp dns delete <id>
+```
+
+## VLAN-only networks (`UnifiSharp.Networks`)
+
+`UnifiNetworkClient` creates and deletes VLAN-only (`UNMANAGED`) networks through the official
+API. Its ids are the ones an SSID's `NetworkId` takes.
+
+```csharp
+using var networks = new UnifiNetworkClient(UnifiClientOptions.TryFromEnvironment()!);
+var iot = await networks.CreateAsync(new() { Name = "iot", VlanId = 1060 });
+await networks.DeleteAsync(iot.Id);
+```
+
+`DeleteAsync` refuses a network that is not VLAN-only, and the controller refuses one that an SSID
+still uses. There is **no update**: the official one drops settings its schema does not model
+([the findings](docs/verification/m3-official-networks.md)). Updates, and networks with a gateway,
+stay on the legacy adapter.
+
+```bash
+unifisharp network create --json '{"name":"iot","vlanId":1060}'
+unifisharp network list
+unifisharp network delete <id>
+```
+
 ## Legacy adapter auth
 
 `UnifiLegacyOptions` takes either credential, and `TryFromEnvironment()` prefers the key:
@@ -179,7 +231,7 @@ unifisharp wifi delete <id>
 | Mode | Set | Notes |
 |---|---|---|
 | **API key** | `UNIFI_API_KEY` + (`UNIFI_LEGACY_BASE_URL` or `UNIFI_LOCAL_HOST`) | `X-API-KEY` on every request — no login, cookie or CSRF token. Preferred against a real gateway; the same key the integration API uses. |
-| **Session** | `UNIFI_USERNAME` + `UNIFI_PASSWORD` + base URL | `POST /api/auth/login`. What the container tests use. The test controller can also mint an API key (`POST /proxy/users/api/v2/user/self/keys`); the official `/integration` API needs one and rejects the session cookie. |
+| **Session** | `UNIFI_USERNAME` + `UNIFI_PASSWORD` + base URL | `POST /api/auth/login`. What the legacy container tests use. The official `/integration` API rejects the session cookie and needs a key, which the container fixture mints (`POST /proxy/users/api/v2/user/self/keys`). |
 
 With `UNIFI_LOCAL_HOST` alone the site URL is derived as
 `https://<host>/proxy/network/api/s/default`.
@@ -190,9 +242,9 @@ With `UNIFI_LOCAL_HOST` alone the site URL is derived as
 
 ### Write tests run against their own container
 
-`UnifiLegacyLiveTests` (create and delete a port-forward, a firewall group and a VLAN) and
+`UnifiLegacyLiveTests` (create and delete a port-forward, a firewall group and a VLAN),
 `UnifiLegacyNetworkRawLiveTests` (a raw DHCP-DNS write on a scratch network, then a
-byte-for-byte restore) share `UnifiContainerFixture`: Testcontainers starts a UniFi OS
+byte-for-byte restore), `UnifiDnsLiveTests` and `UnifiNetworkLiveTests` (the official clients) share `UnifiContainerFixture`: Testcontainers starts a UniFi OS
 Server (`hieutq/unifi-os-server:5.0.8`, pinned by digest, with the settings of the Homelab
 repo's `.containers/unifi/compose.yml`), runs first-run setup, logs in once, and removes the
 container when the run ends. The URL comes from the container's mapped port, so these tests

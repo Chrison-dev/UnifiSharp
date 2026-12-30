@@ -28,6 +28,12 @@ if (command is "help" or "-h" or "--help")
                      SSIDs through the official integration API ('wifi --help' for keys).
                      UNIFI_BASE_URL here ends at …/integration (no /v1).
 
+          dns <list|create|update|delete> [id] [--json '<body>']
+                     Static DNS records, same API and base URL as wifi ('dns --help' for keys).
+
+          network <list|create|delete> [id] [--json '<body>']
+                     VLAN-only networks, same API and base URL as wifi ('network --help' for keys).
+
           legacy <list|create|delete> <resource> [id] [--json '<body>']
                      Legacy controller write API (port-forwards, firewall, VLANs).
                      resource: portforward | firewallgroup | networkconf
@@ -53,6 +59,16 @@ if (command == "legacy")
 if (command == "wifi")
 {
     return await WifiCli.RunAsync(args[1..]);
+}
+
+if (command == "dns")
+{
+    return await DnsCli.RunAsync(args[1..]);
+}
+
+if (command == "network")
+{
+    return await NetworkCli.RunAsync(args[1..]);
 }
 
 var options = UnifiClientOptions.TryFromEnvironment();
