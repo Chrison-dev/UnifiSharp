@@ -15,6 +15,13 @@
         "husky"
       ],
       "rollForward": false
+    },
+    "fallout.globaltool": {
+      "version": "10.5.2",
+      "commands": [
+        "fallout"
+      ],
+      "rollForward": false
     }
   }
 }

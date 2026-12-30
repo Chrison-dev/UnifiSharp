@@ -11,7 +11,10 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>unifisharp</ToolCommandName>
     <PackageId>Chrison.UnifiSharp.Cli</PackageId>
-    <VersionPrefix>0.5.1</VersionPrefix>
+    <!-- SemVer from the release tag or GitVersion, passed in by the build. 0.0.0 marks a
+         build made without it. -->
+    <VersionPrefix>0.0.0</VersionPrefix>
+    <Version Condition="'$(UnifiSharpVersion)' != ''">$(UnifiSharpVersion)</Version>
     <Description>CLI for UnifiSharp — read and discover UniFi Network from the shell.</Description>
   </PropertyGroup>
 

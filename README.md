@@ -44,7 +44,7 @@ on build** (only when the spec changes) and **not committed**.
 | Project | What | Version |
 | --- | --- | --- |
 | `src/UnifiSharp.Api/` | Kiota-generated client. `Generated/` produced on build (gitignored). | **Tracks the UniFi Network API release** (e.g. `11.0.97`). |
-| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer** (`0.5.1`). |
+| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer**, from the release tag. |
 | `tests/UnifiSharp.Tests/` | Unit tests. | — |
 
 ## Build
@@ -58,7 +58,8 @@ build system, a NUKE successor). Targets: `Compile` → `Test` → `Pack` → `P
 ```
 
 Requires the .NET 10 SDK (see `global.json`); everything, including `Fallout.*`,
-restores from nuget.org with no credentials. CI runs `./build.sh Test` on push/PR.
+restores from nuget.org with no credentials. CI runs `Test` and `Pack` on pull requests.
+Branching and releases: [docs/branching-and-release.md](docs/branching-and-release.md).
 
 ## Use it
 
@@ -84,8 +85,9 @@ var client = UnifiApi.Create(new UnifiClientOptions
 
 Published to **nuget.org** (public) under the `Chrison.*` prefix, via **Trusted
 Publishing** (OIDC — no stored API key): `Chrison.UnifiSharp`, `Chrison.UnifiSharp.Api`,
-`Chrison.UnifiSharp.Cli`. Prerelease on push to `main` (`…-preview.N`), stable on a
-`v*` tag. `.Api` tracks the UniFi API release; the library its own SemVer. IDs use the
+`Chrison.UnifiSharp.Cli`. A release tag publishes to nuget.org; prereleases from
+`develop` go to GitHub Packages. `.Api` tracks the UniFi API release; the library and CLI
+have their own SemVer (see [docs/branching-and-release.md](docs/branching-and-release.md)). IDs use the
 `Chrison.*` prefix because the bare `UnifiSharp` ID is taken on nuget.org by an unrelated
 project; assembly names and namespaces stay `UnifiSharp`, so `using UnifiSharp;` is unchanged.
 

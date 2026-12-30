@@ -4,8 +4,7 @@
        system, a NUKE successor). Restore/Compile/Test/Pack/Publish targets wrap
        the native `dotnet` toolchain; run via ./build.sh / ./build.ps1 or directly
        with `dotnet run` on this project (target as the arg). Fallout packages come
-       from nuget.org (10.4.0 stable; the 2026.1.0-preview edge pin was pulled from
-       the Fallout-build feed, same move as ProxmoxSharp#25); pinned for repro. -->
+       from nuget.org, pinned for repro. -->
 
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -20,10 +19,12 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <!-- Pinned to the set used across the homelab (matches Homelab/build). Bump deliberately. -->
-    <PackageReference Include="Fallout.Build" Version="10.4.0" />
-    <PackageReference Include="Fallout.Common" Version="10.4.0" />
-    <PackageReference Include="Fallout.Components" Version="10.4.0" />
+    <!-- Pinned. Bump deliberately, together with fallout.globaltool in .config/dotnet-tools.json. -->
+    <PackageReference Include="Fallout.Build" Version="10.5.2" />
+    <PackageReference Include="Fallout.Common" Version="10.5.2" />
+    <PackageReference Include="Fallout.Components" Version="10.5.2" />
+    <!-- Computes the version from the branch and tags (GitVersion.yml). -->
+    <PackageDownload Include="GitVersion.Tool" Version="[6.8.2]" />
   </ItemGroup>
 
 </Project>
