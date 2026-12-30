@@ -1,0 +1,37 @@
+name: publish-preview
+
+# Prereleases to GitHub Packages only: develop → X.Y.Z-alpha.N, release/* → -beta.N.
+# nuget.org is reached only by a tag (publish.yml).
+on:
+  push:
+    branches:
+      - develop
+      - 'release/**'
+    paths-ignore:
+      - 'docs/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    environment: github-packages
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # GitVersion needs the history
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Test, pack and push
+        run: ./build.sh Publish --nuget-source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json"
+        env:
+          NuGetApiKey: ${{ secrets.GITHUB_TOKEN }}
