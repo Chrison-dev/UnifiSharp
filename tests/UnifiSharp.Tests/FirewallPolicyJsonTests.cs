@@ -157,6 +157,16 @@ public class FirewallPolicyJsonTests
     }
 
     [Fact]
+    public void Refuses_an_inverted_match_with_nothing_to_invert()
+    {
+        FirewallPolicySpec Spec(FirewallEndpoint destination) => new() { Name = "t", Source = new() { Zone = "Internal" }, Destination = destination };
+
+        // Ports only, and zone only: the schema has nowhere to put matchOpposite, so it was silently lost.
+        Assert.Throws<ArgumentException>(() => FirewallPolicyJson.ToJson(Spec(new() { Zone = "External", Ports = ["443"], MatchOpposite = true }), Names));
+        Assert.Throws<ArgumentException>(() => FirewallPolicyJson.ToJson(Spec(new() { Zone = "External", MatchOpposite = true }), Names));
+    }
+
+    [Fact]
     public void Refuses_more_than_one_narrowing_per_endpoint()
     {
         var spec = new FirewallPolicySpec

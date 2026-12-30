@@ -105,7 +105,7 @@ rebuild.
 A `dotnet` global tool over the library:
 
 ```bash
-export UNIFI_BASE_URL="https://localhost:8443/proxy/network/integration/v1"
+export UNIFI_BASE_URL="https://localhost:8443/proxy/network/integration"
 export UNIFI_API_KEY="…"  UNIFI_VERIFY_TLS=false
 unifisharp sites       # list sites
 unifisharp discover    # JSON snapshot: sites + networks/WLANs/firewall/devices/clients

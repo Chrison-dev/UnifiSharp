@@ -158,11 +158,30 @@ public sealed record UnifiStaticDnsRecord
     /// <summary>The answer — an address for A/AAAA, a target for CNAME.</summary>
     [JsonPropertyName("value")] public string Value { get; init; } = "";
     [JsonPropertyName("enabled")] public bool Enabled { get; init; } = true;
-    [JsonPropertyName("ttl")] public int Ttl { get; init; } = 300;
+    /// <summary>Seconds, 300 unless set. MX and TXT have none: it reads 0 (also when set to
+    /// 300) and is left out of the write.</summary>
+    [JsonPropertyName("ttl")]
+    public int Ttl
+    {
+        get => HasTtl ? _ttl ?? 300 : _ttl is null or 300 ? 0 : _ttl.Value;
+        init => _ttl = value;
+    }
+
+    private readonly int? _ttl;
+
+    private bool HasTtl => RecordType.ToUpperInvariant() is not ("MX" or "TXT");
     /// <summary>SRV only; the controller stores 0 for every other type.</summary>
     [JsonPropertyName("port")] public int Port { get; init; }
     [JsonPropertyName("priority")] public int Priority { get; init; }
     [JsonPropertyName("weight")] public int Weight { get; init; }
+
+    // By reported values: the synthesized equality would compare the unset TTL with a read-back 0.
+    public bool Equals(UnifiStaticDnsRecord? other) =>
+        other is not null && Id == other.Id && Key == other.Key && RecordType == other.RecordType
+        && Value == other.Value && Enabled == other.Enabled && Ttl == other.Ttl
+        && Port == other.Port && Priority == other.Priority && Weight == other.Weight;
+
+    public override int GetHashCode() => HashCode.Combine(Id, Key, RecordType, Value, Ttl);
 }
 
 /// <summary>

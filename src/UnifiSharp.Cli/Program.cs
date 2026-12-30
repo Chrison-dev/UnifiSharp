@@ -4,7 +4,7 @@ using UnifiSharp;
 // unifisharp — a thin read-only CLI over the UnifiSharp library.
 //
 // Commands: sites | discover | devices | clients | networks | firewall | wlans
-// Config (env): UNIFI_BASE_URL (…/proxy/network/integration/v1), UNIFI_API_KEY,
+// Config (env): UNIFI_BASE_URL (…/proxy/network/integration, no /v1), UNIFI_API_KEY,
 //               UNIFI_VERIFY_TLS (optional, 'false' for self-signed consoles)
 
 var command = args.Length > 0 ? args[0].ToLowerInvariant() : "help";
@@ -26,7 +26,6 @@ if (command is "help" or "-h" or "--help")
 
           wifi <list|create|update|delete> [id] [--json '<body>'] [--passphrase-env VAR]
                      SSIDs through the official integration API ('wifi --help' for keys).
-                     UNIFI_BASE_URL here ends at …/integration (no /v1).
 
           dns <list|create|update|delete> [id] [--json '<body>']
                      Static DNS records, same API and base URL as wifi ('dns --help' for keys).
@@ -41,7 +40,7 @@ if (command is "help" or "-h" or "--help")
                           "pfwd_interface":"wan","src":"any","dst_port":"443","fwd":"10.10.0.13",
                           "fwd_port":"443","proto":"tcp"}'
 
-        Config (env): UNIFI_BASE_URL (…/proxy/network/integration/v1), UNIFI_API_KEY,
+        Config (env): UNIFI_BASE_URL (…/proxy/network/integration, no /v1), UNIFI_API_KEY,
                       UNIFI_VERIFY_TLS (optional, 'false' for self-signed)
         Legacy config (env): UNIFI_LEGACY_BASE_URL (…/proxy/network/api/s/default),
                       UNIFI_USERNAME, UNIFI_PASSWORD, UNIFI_VERIFY_TLS
