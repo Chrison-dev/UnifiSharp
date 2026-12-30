@@ -181,14 +181,15 @@ API (`/v1/sites/{siteId}/dns/policies`), with `UnifiClientOptions` (API key).
 
 ```csharp
 using var dns = new UnifiDnsClient(UnifiClientOptions.TryFromEnvironment()!);
-var record = await dns.CreateAsync(new DnsRecordSpec
-{
-    Type = DnsRecordType.A, Domain = "*.lab.example.com", Value = "10.10.0.13",
-});
+var wanted = new DnsRecordSpec { Type = DnsRecordType.A, Domain = "*.lab.example.com", Value = "10.10.0.13" };
+var record = (await dns.ListAsync()).FirstOrDefault(r => r.KnownType == wanted.Type && r.Domain == wanted.Domain)
+    ?? await dns.CreateAsync(wanted);
 await dns.UpdateAsync(record.Id, new() { Value = "10.10.0.14" });   // everything else is kept
 ```
 
 - A, AAAA, CNAME, MX, TXT, SRV and forward-domain. `Value` is the answer whatever the type.
+- `Type` is the wire name (`A_RECORD`); `KnownType` is the enum, null for a type added later.
+- Addresses must be in canonical form (`fd00::1`, not `FD00:0:0::1`).
 - A, AAAA and CNAME need a TTL; without one the client sends 300. The others have none.
 - **Wildcards** work for A and AAAA. The controller refuses them for CNAME and TXT.
 - These are the records the legacy `static-dns` methods manage, now `[Obsolete]`. The ids differ

@@ -109,14 +109,16 @@ public static class DnsRecordJson
     private static string CheckValue(DnsRecordType type, string value)
     {
         IPAddress.TryParse(value, out var address);
-        // "10" parses as 0.0.0.10, so an IPv4 address must also be written in full.
-        var ipv4 = address?.AddressFamily == AddressFamily.InterNetwork && address.ToString() == value;
-        var ipv6 = address?.AddressFamily == AddressFamily.InterNetworkV6;
+        // Parsing is lenient ("10" is 0.0.0.10, "[fd00::1]" is fd00::1), so the address must also be
+        // in canonical form. That form keeps an IPv6 zone ("fe80::1%1"), which no record can hold.
+        var canonical = address?.ToString() == value && !value.Contains('%');
+        var ipv4 = canonical && address!.AddressFamily == AddressFamily.InterNetwork;
+        var ipv6 = canonical && address!.AddressFamily == AddressFamily.InterNetworkV6;
         var problem = type switch
         {
             DnsRecordType.A => ipv4 ? null : "an IPv4 address",
-            DnsRecordType.Aaaa => ipv6 ? null : "an IPv6 address",
-            DnsRecordType.ForwardDomain => ipv4 || ipv6 ? null : "an IP address",
+            DnsRecordType.Aaaa => ipv6 ? null : "an IPv6 address in canonical form, e.g. fd00::1",
+            DnsRecordType.ForwardDomain => ipv4 || ipv6 ? null : "an IP address in canonical form",
             DnsRecordType.Txt => value.Length is >= 1 and <= 1024 ? null : "1 to 1024 characters",
             _ => !string.IsNullOrWhiteSpace(value) && value.Length <= 127 ? null : "a domain of 1 to 127 characters",
         };
@@ -126,7 +128,7 @@ public static class DnsRecordJson
     internal static string? ReadValue(JsonObject o)
         => TypeOf(o["type"]?.GetValue<string>()) is { } type ? o[Shapes[type].ValueKey]?.GetValue<string>() : null;
 
-    private static DnsRecordType? TypeOf(string? name)
+    internal static DnsRecordType? TypeOf(string? name)
         => Shapes.Keys.Where(k => WireName(k) == name).Select(k => (DnsRecordType?)k).FirstOrDefault();
 
     internal static string WireName(DnsRecordType t) => JsonSerializer.SerializeToNode(t)!.GetValue<string>();

@@ -47,6 +47,25 @@ public class UnifiDnsClientTests
 
     [Theory]
     [MemberData(nameof(Bodies))]
+    public async Task A_record_reads_back_with_the_type_its_spec_was_written_with(DnsRecordSpec spec, string body)
+    {
+        using var c = new UnifiDnsClient(IntegrationStub.Options, handler: new IntegrationStub());
+
+        var record = await c.CreateAsync(spec);
+
+        Assert.Equal(spec.Type, record.KnownType);
+        Assert.Equal((string?)JsonNode.Parse(body)!["type"], record.Type);
+    }
+
+    [Theory]
+    [InlineData("fd00:62::1")]
+    [InlineData("2001:db8:0:1:1:1:1:1")]
+    [InlineData("::ffff:10.0.0.1")]
+    public void A_canonical_ipv6_address_is_accepted(string address)
+        => Assert.Equal(address, (string?)DnsRecordJson.ToCreateJson(A with { Type = DnsRecordType.Aaaa, Value = address })["ipv6Address"]);
+
+    [Theory]
+    [MemberData(nameof(Bodies))]
     public void Each_type_sends_exactly_the_fields_its_schema_has(DnsRecordSpec spec, string expected)
         => Assert.Equal(expected, DnsRecordJson.ToCreateJson(spec).ToJsonString());
 
@@ -64,6 +83,10 @@ public class UnifiDnsClientTests
         A with { TtlSeconds = 86401 },
         A with { Priority = 1 },                          // A has no priority
         A with { Type = DnsRecordType.Aaaa },             // an IPv4 value
+        A with { Type = DnsRecordType.Aaaa, Value = "[fd00::1]" },
+        A with { Type = DnsRecordType.Aaaa, Value = "fe80::1%1" },
+        A with { Type = DnsRecordType.Aaaa, Value = "FD00:0:0::1" },
+        A with { Type = DnsRecordType.ForwardDomain, Value = "[fd00::1]" },
         A with { Type = DnsRecordType.Mx, Value = "m.x" },   // no priority
         A with { Type = DnsRecordType.Txt, Value = "t", TtlSeconds = 300 },
         A with { Type = DnsRecordType.ForwardDomain, Value = "dns.x" },
@@ -118,6 +141,7 @@ public class UnifiDnsClientTests
 
         var record = Assert.Single(await c.ListAsync());
 
+        Assert.Null(record.KnownType);
         Assert.Equal(("NEW_RECORD", "old.example.com", "", "USER_DEFINED"), (record.Type, record.Domain, record.Value, record.Origin));
     }
 

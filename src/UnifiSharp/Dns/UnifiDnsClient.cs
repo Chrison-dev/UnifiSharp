@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 
 namespace UnifiSharp.Dns;
 
@@ -11,6 +12,10 @@ public sealed record DnsRecord
 {
     public required Guid Id { get; init; }
     public string Type { get; init; } = "";
+
+    /// <summary><see cref="Type"/> as the enum a spec takes, or null for a type this library does not know.</summary>
+    [JsonIgnore] public DnsRecordType? KnownType => DnsRecordJson.TypeOf(Type);
+
     public string Domain { get; init; } = "";
     public string Value { get; init; } = "";
     public bool Enabled { get; init; }
