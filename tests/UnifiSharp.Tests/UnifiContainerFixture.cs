@@ -91,6 +91,9 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
                     // container layer and goes with it.
                     var host = p.HostConfig ?? throw new InvalidOperationException("Testcontainers built no HostConfig to modify.");
                     host.CgroupnsMode = "host";
+                    // Docker's default AppArmor profile (Ubuntu, so CI) stops systemd 257 from
+                    // sandboxing its generators: PID 1 exits 255 seconds after starting.
+                    host.SecurityOpt = ["apparmor=unconfined"];
                     host.CapDrop = ["ALL"];
                     host.CapAdd =
                     [
