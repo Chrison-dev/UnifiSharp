@@ -1,0 +1,40 @@
+# TEMPORARY: find out why UniFi OS Server 6.0.24 never listens on a GitHub runner. Delete before merge.
+name: diag-unifi
+on:
+  push:
+    branches: [test/fixture-10.6]
+permissions:
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      IMAGE: ghcr.io/unihosted/unifi-os-server-docker:6.0.24@sha256:c6a8a23da76c5f1aeae90285fd65f3b19d616c37df19700dc908ea2548f54149
+    steps:
+      - name: Start the container as the fixture does
+        run: |
+          caps=""
+          for c in SYS_ADMIN NET_ADMIN NET_RAW NET_BIND_SERVICE DAC_OVERRIDE DAC_READ_SEARCH FOWNER CHOWN SETUID SETGID KILL SYS_CHROOT SYS_PTRACE SYS_RESOURCE AUDIT_WRITE MKNOD SETPCAP; do caps="$caps --cap-add $c"; done
+          docker run -d --name uos -p 127.0.0.1:8443:443 --cgroupns=host -v /sys/fs/cgroup:/sys/fs/cgroup:rw --cap-drop ALL $caps \
+            --tmpfs /run:exec --tmpfs /run/lock --tmpfs /tmp:exec --tmpfs /var/lib/journal --tmpfs /var/opt/unifi/tmp:size=64m \
+            -e UOS_SYSTEM_IP=127.0.0.1 -e MONGO_INTERNAL=true "$IMAGE"
+      - name: Wait up to 6 minutes for /api/system
+        run: |
+          for i in $(seq 36); do
+            if curl -ksf https://127.0.0.1:8443/api/system; then echo; echo "UP after $((i*10))s"; exit 0; fi
+            sleep 10
+          done
+          echo "never answered"
+      - name: Dump state
+        if: always()
+        run: |
+          set -x
+          docker inspect uos --format '{{json .State}}'
+          docker logs uos 2>&1 | tail -150
+          free -m; nproc; df -h /
+          docker exec uos systemctl is-system-running || true
+          docker exec uos systemctl list-jobs --no-pager || true
+          docker exec uos systemctl --failed --no-pager || true
+          docker exec uos sh -c 'ss -ltnp || netstat -ltnp' || true
+          docker exec uos journalctl -p warning --no-pager -n 250 || true
