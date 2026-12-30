@@ -79,9 +79,19 @@ public sealed class UnifiFirewallClient : IDisposable
     public async Task<LiveFirewallPolicy> CreateAsync(FirewallPolicySpec spec, FirewallNames names, CancellationToken ct = default)
         => Parse(await SendAsync(HttpMethod.Post, $"{await SiteAsync(ct)}/firewall/policies", FirewallPolicyJson.ToJson(spec, names), ct).ConfigureAwait(false));
 
-    /// <summary>Replace a policy wholesale (PUT): the controller keeps nothing the spec doesn't carry.</summary>
+    /// <summary>
+    /// Replace a policy wholesale (PUT): the controller keeps nothing the spec doesn't carry, except
+    /// flow reporting. The spec has no field for it and the API turns it on when it is omitted, so
+    /// the live value is read first and sent back.
+    /// </summary>
     public async Task<LiveFirewallPolicy> UpdateAsync(Guid id, FirewallPolicySpec spec, FirewallNames names, CancellationToken ct = default)
-        => Parse(await SendAsync(HttpMethod.Put, $"{await SiteAsync(ct)}/firewall/policies/{id}", FirewallPolicyJson.ToJson(spec, names), ct).ConfigureAwait(false));
+    {
+        var url = $"{await SiteAsync(ct)}/firewall/policies/{id}";
+        var body = FirewallPolicyJson.ToJson(spec, names);
+        var live = await SendAsync(HttpMethod.Get, url, null, ct).ConfigureAwait(false);
+        if (live?["reportFlowEnabled"] is { } reportFlow) body["reportFlowEnabled"] = reportFlow.DeepClone();
+        return Parse(await SendAsync(HttpMethod.Put, url, body, ct).ConfigureAwait(false));
+    }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
         => await SendAsync(HttpMethod.Delete, $"{await SiteAsync(ct)}/firewall/policies/{id}", null, ct).ConfigureAwait(false);
