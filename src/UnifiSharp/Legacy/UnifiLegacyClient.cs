@@ -229,6 +229,13 @@ public sealed class UnifiLegacyClient : IDisposable
         return await ReadV2Async<IReadOnlyList<UnifiStaticDnsRecord>>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
     }
 
+    // The rows as sent, for tests that need what the controller stored.
+    internal async Task<JsonArray> ListStaticDnsRawAsync(CancellationToken ct = default)
+    {
+        using var resp = await _session.SendAbsoluteAsync(HttpMethod.Get, StaticDnsUrl(), null, ct).ConfigureAwait(false);
+        return await ReadV2Async<JsonArray>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
+    }
+
     public async Task<UnifiStaticDnsRecord> CreateStaticDnsAsync(UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
         var body = UnifiLegacySession.JsonBody(StaticDnsBody(spec with { Id = null }));
@@ -253,9 +260,9 @@ public sealed class UnifiLegacyClient : IDisposable
         await ReadV2Async<JsonElement?>(resp, "static-dns", ct).ConfigureAwait(false);   // throws on failure
     }
 
-    // MX and TXT are refused (400) for carrying a field they do not use, even at 0. A field still
-    // at its default (or the 0 the controller reads back) is left out; any other value is sent,
-    // so the controller refuses it out loud instead of it being dropped here.
+    // MX and TXT are refused (400) for carrying a field they do not use, even at 0. A field at 0
+    // (which Ttl also reports for these types when left at 300) is left out; any other value is
+    // sent, so the controller refuses it out loud instead of it being dropped here.
     internal static string StaticDnsBody(UnifiStaticDnsRecord spec)
     {
         var body = JsonSerializer.SerializeToNode(spec, SerializerOptions)!.AsObject();
@@ -267,8 +274,7 @@ public sealed class UnifiLegacyClient : IDisposable
         };
         foreach (var field in unused)
         {
-            var value = body[field]!.GetValue<int>();
-            if (value == 0 || (field == "ttl" && value == new UnifiStaticDnsRecord().Ttl))
+            if (body[field]!.GetValue<int>() == 0)
             {
                 body.Remove(field);
             }

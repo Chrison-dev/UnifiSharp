@@ -231,6 +231,22 @@ public class UnifiLegacyClientTests
         Assert.Contains("\"priority\":10", body);
     }
 
+    [Theory]
+    [InlineData("MX")]
+    [InlineData("TXT")]
+    public void StaticDns_declared_record_equals_its_read_back_when_the_type_has_no_ttl(string type)
+    {
+        var declared = new UnifiStaticDnsRecord { Key = "lab.example", RecordType = type, Value = "v" };
+        var read = JsonSerializer.Deserialize<UnifiStaticDnsRecord>(
+            $$"""{ "key": "lab.example", "record_type": "{{type}}", "value": "v", "ttl": 0 }""", Json)!;
+
+        Assert.Equal(0, declared.Ttl);
+        Assert.Equal(declared, read);
+        Assert.Equal(declared.GetHashCode(), read.GetHashCode());
+        Assert.Equal(declared, declared with { Ttl = 300 });
+        Assert.NotEqual(declared, read with { Value = "other" });
+    }
+
     // ---- API-key auth mode ----
 
     private static UnifiLegacyOptions KeyOptions() =>
