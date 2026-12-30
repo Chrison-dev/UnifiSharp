@@ -1,0 +1,14 @@
+workflow: GitFlow/v1
+commit-message-incrementing: Disabled
+branches:
+  release:
+    # Without this every push computes beta.1 again, and the feed skips the duplicate.
+    mode: ContinuousDelivery
+    prevent-increment:
+      when-current-commit-tagged: true
+  pull-request:
+    regex: ((pull|pull\-requests|pr)[/-]|[/-](merge))
+    label: pr
+  hotfix:
+    prevent-increment:
+      when-current-commit-tagged: true

@@ -1,62 +1,131 @@
 name: publish
 
-# Publishes the three packages to nuget.org via Trusted Publishing (OIDC — no
-# stored API key):
-#   Chrison.UnifiSharp.Api  (version tracks the UniFi Network API release, e.g. 10.4.57)
-#   Chrison.UnifiSharp      (independent SemVer, e.g. 0.1.0)
-#   Chrison.UnifiSharp.Cli  (dotnet tool; co-versioned with the library)
-# Stable versions come from the csprojs' VersionPrefix; a `v*` tag just triggers a
-# stable publish. A push to main publishes a PRERELEASE (…-preview.N).
+# A release tag (no "v" prefix) on main or release/* publishes it. The tag is the version.
+#   0.6.0, 0.6.0-rc.1 → nuget.org (waits for approval), GitHub Packages, GitHub Release
+#   other prereleases → GitHub Packages and GitHub Release only
 #
-# Requires a nuget.org Trusted Publishing policy for this repo + this workflow file
-# (publish.yml) with Environment=Nuget.org, and the NUGET_USER secret (nuget.org
-# profile name).
+# nuget.org uses Trusted Publishing (OIDC, no stored key). The policy there names this
+# file (publish.yml) and the environment Nuget.org: renaming either breaks publishing
+# until the policy is updated.
 on:
   push:
-    branches: [main]
-    tags: ['v*']
+    tags:
+      - '[0-9]*.[0-9]*.[0-9]*'
+  # Re-run a partial publish of an existing tag. Every push skips duplicates.
   workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to publish again'
+        required: true
 
 permissions:
-  id-token: write   # enable GitHub OIDC token issuance (Trusted Publishing)
   contents: read
 
-jobs:
-  publish:
-    runs-on: ubuntu-latest
-    # Must match the nuget.org Trusted Publishing policy's Environment field — the
-    # OIDC token only carries the environment claim when the job declares it here,
-    # and the policy rejects the exchange otherwise.
-    environment: Nuget.org
-    steps:
-      - uses: actions/checkout@v4
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
-      - uses: actions/setup-dotnet@v4
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    outputs:
+      nuget-org: ${{ steps.route.outputs.nuget-org }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+      - name: Check the tag is on main or a release branch
+        run: |
+          if ! git branch -r --contains HEAD | grep -qE 'origin/(main|release/.+)$'; then
+            echo "::error::Tag $TAG is not on main or release/*."
+            exit 1
+          fi
+      - name: Route
+        id: route
+        run: |
+          if [[ "$TAG" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+            echo "nuget-org=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "nuget-org=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Test and pack
+        run: ./build.sh Pack
+        env:
+          ReleaseTag: ${{ env.TAG }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: packages
+          path: artifacts/*.nupkg
+          if-no-files-found: error
+
+  nuget-org:
+    name: publish → nuget.org
+    needs: pack
+    if: needs.pack.outputs.nuget-org == 'true'
+    runs-on: ubuntu-latest
+    environment: Nuget.org # has a required reviewer
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '10.0.x'
-
-      # Stable on a v* tag (version = csproj VersionPrefix); prerelease otherwise.
-      - name: Compute version suffix
-        id: ver
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            echo "suffix=" >> "$GITHUB_OUTPUT"
-          else
-            echo "suffix=preview.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      # Exchange the OIDC token for a short-lived (1h) nuget.org API key.
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: artifacts
       - name: NuGet login (OIDC → temporary API key)
         uses: NuGet/login@v1
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
+      - name: Push
+        run: dotnet nuget push "artifacts/*.nupkg" --source https://api.nuget.org/v3/index.json --api-key "${{ steps.login.outputs.NUGET_API_KEY }}" --skip-duplicate --no-symbols
 
-      # Fallout Pack + Publish; the push uses the short-lived nuget.org key.
-      - name: Publish (Fallout → nuget.org)
+  github-packages:
+    name: publish → GitHub Packages
+    needs: pack
+    runs-on: ubuntu-latest
+    environment: github-packages
+    permissions:
+      packages: write
+    steps:
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: artifacts
+      - name: Push
+        run: dotnet nuget push "artifacts/*.nupkg" --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" --api-key "${{ secrets.GITHUB_TOKEN }}" --skip-duplicate --no-symbols
+
+  github-release:
+    name: publish → GitHub Releases
+    needs: [pack, nuget-org]
+    # Runs when nuget.org succeeded or was not due; not when it failed or was rejected.
+    if: ${{ !cancelled() && needs.pack.result == 'success' && needs.nuget-org.result != 'failure' }}
+    runs-on: ubuntu-latest
+    environment: github-releases
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: artifacts
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          ARGS=(Publish --nuget-api-key "${{ steps.login.outputs.NUGET_API_KEY }}")
-          if [[ -n "${{ steps.ver.outputs.suffix }}" ]]; then
-            ARGS+=(--version-suffix "${{ steps.ver.outputs.suffix }}")
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/*.nupkg --clobber
+          else
+            flags=()
+            [[ "$TAG" == *-* ]] && flags+=(--prerelease)
+            gh release create "$TAG" --title "$TAG" --verify-tag --generate-notes "${flags[@]}" artifacts/*.nupkg
           fi
-          ./build.sh "${ARGS[@]}"
