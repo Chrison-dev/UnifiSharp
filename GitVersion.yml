@@ -1,9 +1,9 @@
 workflow: GitFlow/v1
 commit-message-incrementing: Disabled
-# Major.Minor.0.0, so a patch release keeps the assembly version.
-assembly-versioning-scheme: MajorMinor
 branches:
   release:
+    # Without this every push computes beta.1 again, and the feed skips the duplicate.
+    mode: ContinuousDelivery
     prevent-increment:
       when-current-commit-tagged: true
   pull-request:
