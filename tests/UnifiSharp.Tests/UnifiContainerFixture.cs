@@ -14,9 +14,8 @@ namespace UnifiSharp.Tests;
 
 /// <summary>
 /// A throwaway UniFi OS Server, started by Testcontainers for the WRITE tests and
-/// removed when the run ends. Same image and settings as
-/// <c>.containers/unifi/compose.yml</c> in the Homelab repo, plus the first-run setup that
-/// <c>bootstrap.sh</c> performs.
+/// removed when the run ends. The fixture also performs the first-run setup, as
+/// <c>bootstrap.sh</c> in the Homelab repo does.
 /// <para>The client only ever points at this fixture's own container: the URL is built
 /// from the container's mapped port, never read from the environment. That is the whole
 /// safety argument for the write tests — no <c>UNIFI_*</c> variable can redirect them at a
@@ -91,7 +90,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
                 .WithEnvironment("MONGO_INTERNAL", "true")
                 .WithCreateParameterModifier(p =>
                 {
-                    // compose.yml's `cgroup: host`, cap set and tmpfs mounts: UniFi OS Server runs
+                    // Host cgroups, a fixed cap set and tmpfs mounts: UniFi OS Server runs
                     // systemd plus ~10 internal services. No /unifi volume — the data lives in the
                     // container layer and goes with it.
                     var host = p.HostConfig ?? throw new InvalidOperationException("Testcontainers built no HostConfig to modify.");

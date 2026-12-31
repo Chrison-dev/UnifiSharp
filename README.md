@@ -246,9 +246,8 @@ With `UNIFI_LOCAL_HOST` alone the site URL is derived as
 `UnifiLegacyLiveTests` (create and delete a port-forward, a firewall group and a VLAN),
 `UnifiLegacyNetworkRawLiveTests` (a raw DHCP-DNS write on a scratch network, then a
 byte-for-byte restore), `UnifiDnsLiveTests` and `UnifiNetworkLiveTests` (the official clients) share `UnifiContainerFixture`: Testcontainers starts a UniFi OS
-Server (`hieutq/unifi-os-server:5.0.8`, pinned by digest, with the settings of the Homelab
-repo's `.containers/unifi/compose.yml`), runs first-run setup, logs in once, and removes the
-container when the run ends. The URL comes from the container's mapped port, so these tests
+Server (`ghcr.io/unihosted/unifi-os-server-docker:6.0.24`, pinned by digest), runs
+first-run setup, logs in once, and removes the container when the run ends. The URL comes from the container's mapped port, so these tests
 cannot reach a real console whatever the environment says.
 
 ```sh
@@ -258,7 +257,7 @@ UNIFISHARP_CONTAINER_STARTUP_MINUTES=40 dotnet test   # slow link (default 20)
 ```
 
 - **Needs** a Docker-compatible runtime that allows `cgroup: host`, the `SYS_ADMIN` set of
-  capabilities and a read-write `/sys/fs/cgroup` bind (OrbStack and Docker Desktop do).
+  capabilities, a read-write `/sys/fs/cgroup` bind and `apparmor=unconfined`.
   With no runtime reachable the tests **skip** and say why; any other startup failure fails.
 - **Local daemon only:** a `DOCKER_HOST` that is not a local socket or loopback address, or a
   `TESTCONTAINERS_HOST_OVERRIDE` / `tc.host` that is not loopback, **fails** the tests rather
