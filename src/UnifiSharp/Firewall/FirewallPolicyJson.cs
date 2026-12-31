@@ -75,8 +75,9 @@ public static class FirewallPolicyJson
         if (narrowings > 1)
             throw new ArgumentException($"zone '{e.Zone}': pick ONE of addresses, networks, ipv6InterfaceId or regions");
         // Dropping the flag silently would write the opposite of what was asked, and never read back equal.
-        if (e.Regions.Count > 0 && e.MatchOpposite)
-            throw new ArgumentException($"zone '{e.Zone}': the region filter cannot be inverted (matchOpposite)");
+        if (e.MatchOpposite && e.Addresses.Count == 0 && e.Networks.Count == 0 && e.Ipv6InterfaceId is null)
+            throw new ArgumentException($"zone '{e.Zone}': only an addresses, networks or ipv6InterfaceId filter can be inverted "
+                + "(matchOpposite); use matchOppositePorts to invert a port match");
 
         JsonObject? f = null;
         if (e.Addresses.Count > 0)

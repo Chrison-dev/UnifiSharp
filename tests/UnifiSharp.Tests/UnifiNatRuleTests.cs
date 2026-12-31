@@ -4,7 +4,6 @@ using UnifiSharp.Legacy;
 
 namespace UnifiSharp.Tests;
 
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
 
 public class UnifiNatRuleTests
 {

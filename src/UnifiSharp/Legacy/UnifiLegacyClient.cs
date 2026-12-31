@@ -5,18 +5,13 @@ using System.Text.Json.Serialization;
 namespace UnifiSharp.Legacy;
 
 /// <summary>
-/// Write client for the <b>legacy</b> UniFi controller REST API — port-forwards,
-/// firewall groups, and networks/VLANs. The official integration API
-/// (<see cref="UnifiApi"/>) has no endpoints for these yet (rolling out through
-/// 2026), so this is the stopgap write path.
-/// <para><b>Thin, isolated, deletion-ready</b> (ADR-0003): the legacy API is
-/// undocumented and version-brittle. When Ubiquiti ships the official write
-/// endpoints, delete this whole namespace and switch callers to the generated
-/// client.</para>
+/// Client for the <b>legacy</b> UniFi controller REST API (site and v2): port forwards, NAT
+/// rules, firewall groups, networks/VLANs, known clients and static DNS.
+/// <para>A lasting part of the library, not a stopgap: the official integration API
+/// (<see cref="UnifiApi"/>) has no operation for port forwards, NAT rules, firewall groups or
+/// reservations. The legacy API is undocumented and version-brittle, so prefer the official
+/// API where it has been verified to do the job.</para>
 /// </summary>
-[Obsolete("Legacy undocumented UniFi controller API. Replace with the official integration API " +
-          "write endpoints once Ubiquiti ships them (rolling out through 2026); see ADR-0003. " +
-          "Isolated + deletion-ready by design.")]
 public sealed class UnifiLegacyClient : IDisposable
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
@@ -75,9 +70,9 @@ public sealed class UnifiLegacyClient : IDisposable
         => DeleteAsync("networkconf", id, ct);
 
     // NOTE there is no UpdateNetworkAsync(UnifiNetwork), deliberately. UnifiNetwork models
-    // ~12 of a live network's ~63 fields and rest/networkconf/{id} is a full replacement,
-    // so a typed update would silently reset the rest. Updates go through the raw trio
-    // below: read the whole object, change named keys (e.g. NetworkDhcpDns.With), put it back.
+    // ~12 of a live network's ~63 fields. The controller keeps keys a PUT omits (observed on a
+    // corporate network, Network 10.5.67), but other purposes are untried. Updates go through
+    // the raw trio below: read the whole object, change named keys (e.g. NetworkDhcpDns.With), put it back.
 
     /// <summary>Every network as the controller sent it — no field dropped, no number re-formatted.</summary>
     public Task<IReadOnlyList<JsonObject>> ListNetworksRawAsync(CancellationToken ct = default)
@@ -99,7 +94,7 @@ public sealed class UnifiLegacyClient : IDisposable
     }
 
     /// <summary>
-    /// Replace a network wholesale with <paramref name="body"/>, sent verbatim. Pass an object
+    /// PUT <paramref name="body"/> to a network, verbatim. Pass an object
     /// read by <see cref="GetNetworkRawAsync"/> and changed in place of named keys only; the
     /// caller's object is not modified. Returns the controller's echo of the network, or a copy
     /// of <paramref name="body"/> when the controller answers ok with no row — re-read to confirm.
@@ -113,7 +108,7 @@ public sealed class UnifiLegacyClient : IDisposable
     {
         ThrowUnlessPlainSegment(id);
         ArgumentNullException.ThrowIfNull(body);
-        // The PUT replaces the network at {id} with whatever body says, so a body read from
+        // The PUT writes every key in body onto the network at {id}, so a body read from
         // another network would silently overwrite this one with it. Missing counts as mismatch.
         var bodyId = body.TryGetPropertyValue("_id", out var idNode) && idNode?.GetValueKind() is JsonValueKind.String
             ? idNode.GetValue<string>()
@@ -228,34 +223,68 @@ public sealed class UnifiLegacyClient : IDisposable
     // changed field returns 400 Validation failed, where rest/user accepts exactly that.
     // Hence UnifiStaticDnsRecord is non-nullable throughout and Update takes a whole record.
 
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.ListAsync (official API).")]
     public async Task<IReadOnlyList<UnifiStaticDnsRecord>> ListStaticDnsAsync(CancellationToken ct = default)
     {
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Get, StaticDnsUrl(), null, ct).ConfigureAwait(false);
         return await ReadV2Async<IReadOnlyList<UnifiStaticDnsRecord>>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
     }
 
+    // The rows as sent, for tests that need what the controller stored.
+    internal async Task<JsonArray> ListStaticDnsRawAsync(CancellationToken ct = default)
+    {
+        using var resp = await _session.SendAbsoluteAsync(HttpMethod.Get, StaticDnsUrl(), null, ct).ConfigureAwait(false);
+        return await ReadV2Async<JsonArray>(resp, "static-dns", ct).ConfigureAwait(false) ?? [];
+    }
+
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.CreateAsync (official API).")]
     public async Task<UnifiStaticDnsRecord> CreateStaticDnsAsync(UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
-        var body = UnifiLegacySession.JsonBody(JsonSerializer.Serialize(spec with { Id = null }, SerializerOptions));
+        var body = UnifiLegacySession.JsonBody(StaticDnsBody(spec with { Id = null }));
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Post, StaticDnsUrl(), body, ct).ConfigureAwait(false);
         return await ReadV2Async<UnifiStaticDnsRecord>(resp, "static-dns", ct).ConfigureAwait(false)
                ?? throw new UnifiLegacyException("create static-dns: ok but no object returned");
     }
 
     /// <summary>Replace a record wholesale. Pass the full desired state — partials are rejected.</summary>
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.UpdateAsync (official API).")]
     public async Task<UnifiStaticDnsRecord> UpdateStaticDnsAsync(string id, UnifiStaticDnsRecord spec, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
-        var body = UnifiLegacySession.JsonBody(JsonSerializer.Serialize(spec with { Id = id }, SerializerOptions));
+        var body = UnifiLegacySession.JsonBody(StaticDnsBody(spec with { Id = id }));
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Put, StaticDnsUrl(id), body, ct).ConfigureAwait(false);
         return await ReadV2Async<UnifiStaticDnsRecord>(resp, "static-dns", ct).ConfigureAwait(false) ?? spec;
     }
 
+    [Obsolete("Use UnifiSharp.Dns.UnifiDnsClient.DeleteAsync (official API).")]
     public async Task DeleteStaticDnsAsync(string id, CancellationToken ct = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(id);
         using var resp = await _session.SendAbsoluteAsync(HttpMethod.Delete, StaticDnsUrl(id), null, ct).ConfigureAwait(false);
         await ReadV2Async<JsonElement?>(resp, "static-dns", ct).ConfigureAwait(false);   // throws on failure
+    }
+
+    // MX and TXT are refused (400) for carrying a field they do not use, even at 0. A field at 0
+    // (which Ttl also reports for these types when left at 300) is left out; any other value is
+    // sent, so the controller refuses it out loud instead of it being dropped here.
+    internal static string StaticDnsBody(UnifiStaticDnsRecord spec)
+    {
+        var body = JsonSerializer.SerializeToNode(spec, SerializerOptions)!.AsObject();
+        string[] unused = spec.RecordType.ToUpperInvariant() switch
+        {
+            "MX" => ["ttl", "port", "weight"],
+            "TXT" => ["ttl", "port", "weight", "priority"],
+            _ => [],
+        };
+        foreach (var field in unused)
+        {
+            if (body[field]!.GetValue<int>() == 0)
+            {
+                body.Remove(field);
+            }
+        }
+
+        return body.ToJsonString();
     }
 
     // ── Custom NAT rules (v2 site API: nat) ───────────────────────────────────

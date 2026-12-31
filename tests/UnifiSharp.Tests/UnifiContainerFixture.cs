@@ -1,21 +1,21 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
 using UnifiSharp.Legacy;
+using UnifiSharp.Networks;
 using Xunit;
 
 namespace UnifiSharp.Tests;
 
-#pragma warning disable CS0618 // UnifiLegacyClient is intentionally obsolete (ADR-0003)
 
 /// <summary>
-/// A throwaway UniFi OS Server, started by Testcontainers for the legacy WRITE tests and
-/// removed when the run ends. Same image and settings as
-/// <c>.containers/unifi/compose.yml</c> in the Homelab repo, plus the first-run setup that
-/// <c>bootstrap.sh</c> performs.
+/// A throwaway UniFi OS Server, started by Testcontainers for the WRITE tests and
+/// removed when the run ends. The fixture also performs the first-run setup, as
+/// <c>bootstrap.sh</c> in the Homelab repo does.
 /// <para>The client only ever points at this fixture's own container: the URL is built
 /// from the container's mapped port, never read from the environment. That is the whole
 /// safety argument for the write tests — no <c>UNIFI_*</c> variable can redirect them at a
@@ -29,19 +29,17 @@ namespace UnifiSharp.Tests;
 public sealed class UnifiContainerFixture : IAsyncLifetime
 {
     // Pinned by digest: Testcontainers only pulls an image that is missing, so a floating
-    // tag would silently keep whatever was pulled first. 5.1.42 is the current build; 5.0.8
-    // (sha256:71393f7a…) is what the Homelab compose container ran when the README's findings
-    // were first verified.
-    public const string Image = "hieutq/unifi-os-server:5.1.42@sha256:20cffff82df73b45d13fbb2dc21d4743e675f3d23516084fe849474115830d15";
+    // tag would silently keep whatever was pulled first. UniFi OS Server 6.0.24 (Network
+    // 10.6.109), the same image index as the Homelab test container (CT 3009).
+    public const string Image = "ghcr.io/unihosted/unifi-os-server-docker:6.0.24@sha256:c6a8a23da76c5f1aeae90285fd65f3b19d616c37df19700dc908ea2548f54149";
     public const string Username = "labadmin";
     public const string Password = "LabAdmin!2026";   // 8-64 chars (UniFi OS policy); throwaway, container-only
     public const string Label = "dev.chrison.unifisharp.tests";
 
     private const string SkipVariable = "UNIFISHARP_SKIP_CONTAINER_TESTS";
 
-    // First boot downloads Ubiquiti's installer into the fresh container, which takes
-    // minutes on a good line. Generous on purpose; UNIFISHARP_CONTAINER_STARTUP_MINUTES
-    // overrides it for slow links (or shortens it when the image is warm).
+    // Generous on purpose: it covers the image pull and a slow first boot.
+    // UNIFISHARP_CONTAINER_STARTUP_MINUTES overrides it.
     private static readonly TimeSpan DefaultStartupTimeout = TimeSpan.FromMinutes(20);
 
     private IContainer? _container;
@@ -53,6 +51,11 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
     public UnifiLegacyClient Client =>
         _client ?? throw new InvalidOperationException($"UniFi container is not available: {SkipReason}");
     private UnifiLegacyClient? _client;
+
+    /// <summary>Options for the official API on the same container, with a key minted for this run.</summary>
+    public UnifiClientOptions Integration =>
+        _integration ?? throw new InvalidOperationException($"UniFi container is not available: {SkipReason}");
+    private UnifiClientOptions? _integration;
 
     /// <summary>How long the container took to become usable — reported, not asserted.</summary>
     public TimeSpan StartupTime { get; private set; }
@@ -72,8 +75,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
 
         try
         {
-            _container = new ContainerBuilder()
-                .WithImage(Image)
+            _container = new ContainerBuilder(Image)
                 // Our own name and label, never the compose container's `unifi-os-server`: a
                 // manually bootstrapped one may be running and is not ours to reuse or stop.
                 .WithName($"unifisharp-tests-{Guid.NewGuid().ToString("N")[..8]}")
@@ -82,19 +84,20 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
                 // real device adoption and would collide with the compose container.
                 .WithPortBinding(443, assignRandomHostPort: true)
                 .WithBindMount("/sys/fs/cgroup", "/sys/fs/cgroup", AccessMode.ReadWrite)
-                // 5.1.x's /entrypoint.sh never writes these two files (the vendor's own
-                // uos-entrypoint.sh does, from APP_MODEL/PRODUCT_NAME, but nothing runs it here).
-                // Without them `ubnt-tools id` reports an empty model, unifi-core dies with
-                // "Unsupported console model" and ulp-go exits with "no device info found".
-                .WithResourceMapping(System.Text.Encoding.ASCII.GetBytes("UOSSERVER\n"), "/usr/lib/app_model")
-                .WithResourceMapping(System.Text.Encoding.ASCII.GetBytes("uosserver\n"), "/usr/lib/product_name")
+                // The entrypoint exits without the first; the image defaults to an external MongoDB,
+                // which a single container has not got.
+                .WithEnvironment("UOS_SYSTEM_IP", "127.0.0.1")
+                .WithEnvironment("MONGO_INTERNAL", "true")
                 .WithCreateParameterModifier(p =>
                 {
-                    // compose.yml's `cgroup: host`, cap set and tmpfs mounts: UniFi OS Server runs
+                    // Host cgroups, a fixed cap set and tmpfs mounts: UniFi OS Server runs
                     // systemd plus ~10 internal services. No /unifi volume — the data lives in the
                     // container layer and goes with it.
                     var host = p.HostConfig ?? throw new InvalidOperationException("Testcontainers built no HostConfig to modify.");
                     host.CgroupnsMode = "host";
+                    // Docker's default AppArmor profile (Ubuntu, so CI) stops systemd 257 from
+                    // sandboxing its generators: PID 1 exits 255 seconds after starting.
+                    host.SecurityOpt = ["apparmor=unconfined"];
                     host.CapDrop = ["ALL"];
                     host.CapAdd =
                     [
@@ -155,6 +158,8 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             // One login for the whole run, so the tests never add to the login rate limit.
             progress.Last = "logging the shared session in";
             await session.LoginAsync(cts.Token);
+
+            _integration = await MintApiKeyAsync(root, session, progress, cts.Token);
         }
         catch (Exception ex)
         {
@@ -163,12 +168,13 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             var name = _container.Name;
             await DisposeAsync();
             _client = null;
+            _integration = null;
             _container = null;
             if (ex is OperationCanceledException && cts.IsCancellationRequested)
             {
                 throw new TimeoutException(
                     $"UniFi OS container {name} was not ready within {timeout}; last status: {progress.Last} " +
-                    "(first boot downloads the installer; raise UNIFISHARP_CONTAINER_STARTUP_MINUTES on a slow link).", ex);
+                    "(the image may still be pulling; raise UNIFISHARP_CONTAINER_STARTUP_MINUTES on a slow link).", ex);
             }
 
             throw;
@@ -184,6 +190,48 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
         {
             await _container.DisposeAsync();
         }
+    }
+
+    // The official API refuses the session cookie, so it needs a key, which the logged-in admin can
+    // mint (docs/verification/m1-integration-auth.md). The key goes with the container.
+    private static async Task<UnifiClientOptions> MintApiKeyAsync(
+        Uri root, UnifiLegacySession session, StartupProgress progress, CancellationToken ct)
+    {
+        progress.Last = "minting an API key";
+        using var resp = await session.SendAbsoluteAsync(HttpMethod.Post, new Uri(root, "/proxy/users/api/v2/user/self/keys"),
+            JsonContent.Create(new { name = "unifisharp-tests" }), ct);
+        var body = await resp.Content.ReadAsStringAsync(ct);
+        if (!resp.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"minting an API key was refused ({(int)resp.StatusCode}): {(body.Length > 300 ? body[..300] : body)}");
+        }
+
+        // The body holds the key, so it stays out of the message.
+        var key = (string?)JsonNode.Parse(body)?["data"]?["full_api_key"]
+            ?? throw new InvalidOperationException("minting an API key succeeded but returned no data.full_api_key");
+        var options = new UnifiClientOptions
+        {
+            BaseUrl = new Uri(root, "/proxy/network/integration"),
+            ApiKey = key,
+            VerifyTls = false,
+        };
+
+        // Ready means the key is accepted and the site is there.
+        using var probe = new UnifiNetworkClient(options);
+        await Bootstrap.UntilAsync(progress, "waiting for the official API", async () =>
+        {
+            try
+            {
+                await probe.GetSiteIdAsync(ct);
+                return true;
+            }
+            catch (UnifiNetworkException ex)
+            {
+                progress.Last = $"official API: {ex.Message}";
+                return false;
+            }
+        }, ct);
+        return options;
     }
 
     /// <summary>
@@ -429,7 +477,7 @@ public sealed class UnifiContainerFixture : IAsyncLifetime
             }, ct);
         }
 
-        private static async Task UntilAsync(StartupProgress progress, string step, Func<Task<bool>> ready, CancellationToken ct)
+        public static async Task UntilAsync(StartupProgress progress, string step, Func<Task<bool>> ready, CancellationToken ct)
         {
             progress.Last = step;
             while (true)

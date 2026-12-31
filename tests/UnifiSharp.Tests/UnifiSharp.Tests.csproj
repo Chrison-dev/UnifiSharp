@@ -22,6 +22,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\UnifiSharp\UnifiSharp.csproj" />
+    <ProjectReference Include="..\..\src\UnifiSharp.Cli\UnifiSharp.Cli.csproj" />
   </ItemGroup>
 
 </Project>

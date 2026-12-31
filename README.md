@@ -23,7 +23,7 @@ flowchart LR
   SPEC["📜 UniFi OpenAPI 3.1<br/>(console / beezly mirror)"] --> KIOTA["⚙️ Kiota (pinned tool)<br/>generate C# client"]
   KIOTA --> API["📦 UnifiSharp.Api<br/>generated · tracks UniFi release"]
   API --> RT["✍️ UnifiSharp<br/>hand-written runtime (X-API-KEY)"]
-  RT --> LEG["🧩 UnifiSharp.Legacy<br/>write adapter · API-key or session<br/>(port-forwards · firewall · networks<br/>clients · static DNS)"]
+  RT --> LEG["🧩 UnifiSharp.Legacy (namespace in UnifiSharp)<br/>API-key or session<br/>(port-forwards · NAT · firewall groups<br/>networks · clients · static DNS)"]
   classDef gen fill:#e0e7ff,stroke:#4f46e5;
   class API gen;
 ```
@@ -32,17 +32,21 @@ The UniFi spec is already OpenAPI 3.1, so — unlike ProxmoxSharp — there's **
 converter**; Kiota consumes it directly. The generated client is **regenerated
 on build** (only when the spec changes) and **not committed**.
 
-> **Write coverage caveat (per ADR-0003):** the official API is read-mostly today
-> (firewall rules / port profiles not yet exposed; full write rolling out through
-> 2026). Those will be filled by a thin, deletable **legacy adapter** later. This
-> repo starts **read-only**.
+> **Two APIs, both lasting.** Writes go to the official API where it documents them
+> and it has been checked to do the job (firewall policies, SSIDs, static DNS and VLAN-only
+> networks have clients here).
+> The **legacy adapter**, the `UnifiSharp.Legacy` namespace in the same package, covers
+> what the official API has no operation for (port forwards, NAT rules, DHCP
+> reservations, firewall groups) and what has not moved across (network updates, networks
+> with a gateway).
+> See the [boundary review](docs/architecture/2026-12-api-boundary-review.md).
 
 ## Projects & versioning
 
 | Project | What | Version |
 | --- | --- | --- |
 | `src/UnifiSharp.Api/` | Kiota-generated client. `Generated/` produced on build (gitignored). | **Tracks the UniFi Network API release** (e.g. `11.0.97`). |
-| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer** (`0.4.0`). |
+| `src/UnifiSharp/` | Hand-written runtime (`UnifiApi`, X-API-KEY auth, options) over `.Api`. | **Independent SemVer**, from the release tag. |
 | `tests/UnifiSharp.Tests/` | Unit tests. | — |
 
 ## Build
@@ -56,7 +60,8 @@ build system, a NUKE successor). Targets: `Compile` → `Test` → `Pack` → `P
 ```
 
 Requires the .NET 10 SDK (see `global.json`); everything, including `Fallout.*`,
-restores from nuget.org with no credentials. CI runs `./build.sh Test` on push/PR.
+restores from nuget.org with no credentials. CI runs `Test` and `Pack` on pull requests.
+Branching and releases: [docs/branching-and-release.md](docs/branching-and-release.md).
 
 ## Use it
 
@@ -82,8 +87,9 @@ var client = UnifiApi.Create(new UnifiClientOptions
 
 Published to **nuget.org** (public) under the `Chrison.*` prefix, via **Trusted
 Publishing** (OIDC — no stored API key): `Chrison.UnifiSharp`, `Chrison.UnifiSharp.Api`,
-`Chrison.UnifiSharp.Cli`. Prerelease on push to `main` (`…-preview.N`), stable on a
-`v*` tag. `.Api` tracks the UniFi API release; the library its own SemVer. IDs use the
+`Chrison.UnifiSharp.Cli`. A release tag publishes to nuget.org; prereleases from
+`develop` go to GitHub Packages. `.Api` tracks the UniFi API release; the library and CLI
+have their own SemVer (see [docs/branching-and-release.md](docs/branching-and-release.md)). IDs use the
 `Chrison.*` prefix because the bare `UnifiSharp` ID is taken on nuget.org by an unrelated
 project; assembly names and namespaces stay `UnifiSharp`, so `using UnifiSharp;` is unchanged.
 
@@ -99,7 +105,7 @@ rebuild.
 A `dotnet` global tool over the library:
 
 ```bash
-export UNIFI_BASE_URL="https://localhost:8443/proxy/network/integration/v1"
+export UNIFI_BASE_URL="https://localhost:8443/proxy/network/integration"
 export UNIFI_API_KEY="…"  UNIFI_VERIFY_TLS=false
 unifisharp sites       # list sites
 unifisharp discover    # JSON snapshot: sites + networks/WLANs/firewall/devices/clients
@@ -168,6 +174,57 @@ unifisharp wifi update <id> --json '{"hideName":true}'
 unifisharp wifi delete <id>
 ```
 
+## Static DNS (`UnifiSharp.Dns`)
+
+`UnifiDnsClient` lists, creates, updates and deletes static DNS records through the official
+API (`/v1/sites/{siteId}/dns/policies`), with `UnifiClientOptions` (API key).
+
+```csharp
+using var dns = new UnifiDnsClient(UnifiClientOptions.TryFromEnvironment()!);
+var wanted = new DnsRecordSpec { Type = DnsRecordType.A, Domain = "*.lab.example.com", Value = "10.10.0.13" };
+var record = (await dns.ListAsync()).FirstOrDefault(r => r.KnownType == wanted.Type && r.Domain == wanted.Domain)
+    ?? await dns.CreateAsync(wanted);
+await dns.UpdateAsync(record.Id, new() { Value = "10.10.0.14" });   // everything else is kept
+```
+
+- A, AAAA, CNAME, MX, TXT, SRV and forward-domain. `Value` is the answer whatever the type.
+- `Type` is the wire name (`A_RECORD`); `KnownType` is the enum, null for a type added later.
+- Addresses must be in canonical form (`fd00::1`, not `FD00:0:0::1`).
+- A, AAAA and CNAME need a TTL; without one the client sends 300. The others have none.
+- **Wildcards** work for A and AAAA. The controller refuses them for CNAME and TXT.
+- These are the records the legacy `static-dns` methods manage, now `[Obsolete]`. The ids differ
+  and neither API returns the other's, so match on type, domain and value when moving across.
+- See [the findings](docs/verification/m4-dns-policies.md). Resolution was not tested.
+
+```bash
+unifisharp dns create --json '{"type":"A_RECORD","domain":"*.lab.example.com","value":"10.10.0.13"}'
+unifisharp dns list
+unifisharp dns update <id> --json '{"value":"10.10.0.14"}'
+unifisharp dns delete <id>
+```
+
+## VLAN-only networks (`UnifiSharp.Networks`)
+
+`UnifiNetworkClient` creates and deletes VLAN-only (`UNMANAGED`) networks through the official
+API. Its ids are the ones an SSID's `NetworkId` takes.
+
+```csharp
+using var networks = new UnifiNetworkClient(UnifiClientOptions.TryFromEnvironment()!);
+var iot = await networks.CreateAsync(new() { Name = "iot", VlanId = 1060 });
+await networks.DeleteAsync(iot.Id);
+```
+
+`DeleteAsync` refuses a network that is not VLAN-only, and the controller refuses one that an SSID
+still uses. There is **no update**: the official one drops settings its schema does not model
+([the findings](docs/verification/m3-official-networks.md)). Updates, and networks with a gateway,
+stay on the legacy adapter.
+
+```bash
+unifisharp network create --json '{"name":"iot","vlanId":1060}'
+unifisharp network list
+unifisharp network delete <id>
+```
+
 ## Legacy adapter auth
 
 `UnifiLegacyOptions` takes either credential, and `TryFromEnvironment()` prefers the key:
@@ -175,7 +232,7 @@ unifisharp wifi delete <id>
 | Mode | Set | Notes |
 |---|---|---|
 | **API key** | `UNIFI_API_KEY` + (`UNIFI_LEGACY_BASE_URL` or `UNIFI_LOCAL_HOST`) | `X-API-KEY` on every request — no login, cookie or CSRF token. Preferred against a real gateway; the same key the integration API uses. |
-| **Session** | `UNIFI_USERNAME` + `UNIFI_PASSWORD` + base URL | `POST /api/auth/login`. The only mode the `.containers/unifi` test container supports, since it can't mint API keys. |
+| **Session** | `UNIFI_USERNAME` + `UNIFI_PASSWORD` + base URL | `POST /api/auth/login`. What the legacy container tests use. The official `/integration` API rejects the session cookie and needs a key, which the container fixture mints (`POST /proxy/users/api/v2/user/self/keys`). |
 
 With `UNIFI_LOCAL_HOST` alone the site URL is derived as
 `https://<host>/proxy/network/api/s/default`.
@@ -186,12 +243,11 @@ With `UNIFI_LOCAL_HOST` alone the site URL is derived as
 
 ### Write tests run against their own container
 
-`UnifiLegacyLiveTests` (create and delete a port-forward, a firewall group and a VLAN) and
+`UnifiLegacyLiveTests` (create and delete a port-forward, a firewall group and a VLAN),
 `UnifiLegacyNetworkRawLiveTests` (a raw DHCP-DNS write on a scratch network, then a
-byte-for-byte restore) share `UnifiContainerFixture`: Testcontainers starts a UniFi OS
-Server (`hieutq/unifi-os-server:5.0.8`, pinned by digest, with the settings of the Homelab
-repo's `.containers/unifi/compose.yml`), runs first-run setup, logs in once, and removes the
-container when the run ends. The URL comes from the container's mapped port, so these tests
+byte-for-byte restore), `UnifiDnsLiveTests` and `UnifiNetworkLiveTests` (the official clients) share `UnifiContainerFixture`: Testcontainers starts a UniFi OS
+Server (`ghcr.io/unihosted/unifi-os-server-docker:6.0.24`, pinned by digest), runs
+first-run setup, logs in once, and removes the container when the run ends. The URL comes from the container's mapped port, so these tests
 cannot reach a real console whatever the environment says.
 
 ```sh
@@ -201,22 +257,22 @@ UNIFISHARP_CONTAINER_STARTUP_MINUTES=40 dotnet test   # slow link (default 20)
 ```
 
 - **Needs** a Docker-compatible runtime that allows `cgroup: host`, the `SYS_ADMIN` set of
-  capabilities and a read-write `/sys/fs/cgroup` bind (OrbStack and Docker Desktop do).
+  capabilities, a read-write `/sys/fs/cgroup` bind and `apparmor=unconfined`.
   With no runtime reachable the tests **skip** and say why; any other startup failure fails.
 - **Local daemon only:** a `DOCKER_HOST` that is not a local socket or loopback address, or a
   `TESTCONTAINERS_HOST_OVERRIDE` / `tc.host` that is not loopback, **fails** the tests rather
   than start a `SYS_ADMIN` container elsewhere and send writes to it.
 - **The image is pinned** (Testcontainers only pulls a missing image, so a floating tag would
   keep whatever was pulled first). Bump the tag and digest deliberately.
-- **First boot is slow:** every fresh container downloads Ubiquiti's installer (minutes).
+- **The first run pulls the image**, which already holds UniFi OS Server (6.0.24, Network
+  10.6.109). The pin is amd64 and arm64; it has not been tried on arm64.
 - It gets its own name (`unifisharp-tests-…`), a random host port and only port 443, so it
   runs beside a manually bootstrapped `unifi-os-server` container without touching it.
 - Testcontainers finds the runtime through `DOCKER_HOST`, `~/.testcontainers.properties` or
   the Docker context. A stale `tc.host` / `docker.host` in that properties file (say, from
   an uninstalled Testcontainers Desktop) makes the tests skip;
   `DOCKER_HOST=unix://$HOME/.orbstack/run/docker.sock` overrides it for OrbStack.
-- **CI is untested.** A runner needs a privileged-enough Docker daemon and network access to
-  Ubiquiti's download servers; budget for the installer download on every run.
+- **CI runs them** on the GitHub-hosted `ubuntu-latest` runner.
 
 ### Two surfaces, two sets of rules
 
@@ -226,8 +282,8 @@ alike. Assuming otherwise fails only at runtime, against a real controller:
 | | legacy `…/api/s/<site>` | v2 `…/v2/api/site/<site>` |
 |---|---|---|
 | response | `{ "meta": {...}, "data": [...] }` | bare JSON array / object |
-| update | **partial** — send only changed fields | **full replacement** — a partial PUT is `400 Validation failed` |
-| covers | port-forwards, firewall groups, networks, clients | static DNS |
+| update | **partial** — omitted keys are kept | **full replacement** — a partial PUT is `400 Validation failed` |
+| covers | port-forwards, firewall groups, networks, clients | static DNS, NAT rules |
 
 That is why `UnifiStaticDnsRecord` is non-nullable throughout while the legacy DTOs are
 nullable: on v2 a partial is not something you can send, so the type should not suggest it.
@@ -299,5 +355,4 @@ await fw.CreateAsync(spec, names);
 Read client + `discover` + `unifisharp` CLI building from the 11.0.97 spec.
 Live read tests skip without `UNIFI_*` — run them against the
 [`.containers/unifi`](https://github.com/Chrison-dev/Homelab/tree/main/.containers/unifi)
-test controller (never the live network). Legacy write tests start their own container. **Next:** the legacy write adapter
-(firewall rules / port profiles) once verified against the container.
+test controller (never the live network). Legacy write tests start their own container.
